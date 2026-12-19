@@ -1,0 +1,11 @@
+.theos/
+packages/
+build/
+obj/
+*.deb
+.DS_Store
+
+# Xcode user-specific data
+*.xcodeproj/xcuserdata/
+*.xcodeproj/project.xcworkspace/xcuserdata/
+DerivedData/

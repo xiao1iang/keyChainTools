@@ -24,6 +24,11 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		ACED00000000000000000001 /* roothide.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = roothide.h; sourceTree = "<group>"; };
+		ACED00000000000000000002 /* libroothide.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = libroothide.h; sourceTree = "<group>"; };
+		ACED00000000000000000003 /* stub.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = stub.h; sourceTree = "<group>"; };
+		ACED00000000000000000004 /* libroothide.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; path = libroothide.tbd; sourceTree = "<group>"; };
+		ACED00000000000000000005 /* module.modulemap */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.module-map"; path = module.modulemap; sourceTree = "<group>"; };
 		DF8BA6B430D6EFCF005D9761 /* keyChainTools.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = keyChainTools.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		DF8BA6C530D6EFD1005D9761 /* keyChainToolsTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = keyChainToolsTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		DF8BA6CF30D6EFD1005D9761 /* keyChainToolsUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = keyChainToolsUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -33,7 +38,7 @@
 		DF8BA6D730D6EFD1005D9761 /* Exceptions for "keyChainTools" folder in "keyChainTools" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
-				Info.plist,
+				Supporting/Info.plist,
 			);
 			target = DF8BA6B330D6EFCF005D9761 /* keyChainTools */;
 		};
@@ -85,10 +90,39 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		ACED00000000000000000006 /* roothide-devkit */ = {
+			isa = PBXGroup;
+			children = (
+				ACED00000000000000000001 /* roothide.h */,
+				ACED00000000000000000007 /* libroothide */,
+			);
+			path = "roothide-devkit";
+			sourceTree = "<group>";
+		};
+		ACED00000000000000000007 /* libroothide */ = {
+			isa = PBXGroup;
+			children = (
+				ACED00000000000000000002 /* libroothide.h */,
+				ACED00000000000000000003 /* stub.h */,
+				ACED00000000000000000004 /* libroothide.tbd */,
+				ACED00000000000000000005 /* module.modulemap */,
+			);
+			path = libroothide;
+			sourceTree = "<group>";
+		};
+		ACED00000000000000000008 /* libs */ = {
+			isa = PBXGroup;
+			children = (
+				ACED00000000000000000006 /* roothide-devkit */,
+			);
+			path = libs;
+			sourceTree = "<group>";
+		};
 		DF8BA6AB30D6EFCF005D9761 = {
 			isa = PBXGroup;
 			children = (
 				DF8BA6B630D6EFCF005D9761 /* keyChainTools */,
+				ACED00000000000000000008 /* libs */,
 				DF8BA6C830D6EFD1005D9761 /* keyChainToolsTests */,
 				DF8BA6D230D6EFD1005D9761 /* keyChainToolsUITests */,
 				DF8BA6B530D6EFCF005D9761 /* Products */,
@@ -287,13 +321,21 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				CODE_SIGN_ENTITLEMENTS = keyChainTools/keyChainTools.entitlements;
+				CODE_SIGN_ENTITLEMENTS = keyChainTools/Supporting/keyChainTools.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 984Q388YKV;
 				ENABLE_PREVIEWS = YES;
+				"GCC_PREPROCESSOR_DEFINITIONS[sdk=iphoneos*]" = (
+					"$(inherited)",
+					"THEOS_PACKAGE_SCHEME_ROOTHIDE=1",
+				);
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = keyChainTools/Info.plist;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/libs/roothide-devkit",
+				);
+				INFOPLIST_FILE = keyChainTools/Supporting/Info.plist;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -303,13 +345,23 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
+				LIBRARY_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/libs/roothide-devkit/libroothide",
+				);
 				MARKETING_VERSION = 1.0;
+				"OTHER_LDFLAGS[sdk=iphoneos*]" = (
+					"$(inherited)",
+					"-lroothide",
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.xiaoliang.keyChainTools;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
 				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_INCLUDE_PATHS = "$(inherited) $(SRCROOT)/libs/roothide-devkit/libroothide";
+				SWIFT_OBJC_BRIDGING_HEADER = "keyChainTools/Supporting/keyChainTools-Bridging-Header.h";
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -321,13 +373,21 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				CODE_SIGN_ENTITLEMENTS = keyChainTools/keyChainTools.entitlements;
+				CODE_SIGN_ENTITLEMENTS = keyChainTools/Supporting/keyChainTools.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 984Q388YKV;
 				ENABLE_PREVIEWS = YES;
+				"GCC_PREPROCESSOR_DEFINITIONS[sdk=iphoneos*]" = (
+					"$(inherited)",
+					"THEOS_PACKAGE_SCHEME_ROOTHIDE=1",
+				);
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = keyChainTools/Info.plist;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/libs/roothide-devkit",
+				);
+				INFOPLIST_FILE = keyChainTools/Supporting/Info.plist;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -337,13 +397,23 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
+				LIBRARY_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/libs/roothide-devkit/libroothide",
+				);
 				MARKETING_VERSION = 1.0;
+				"OTHER_LDFLAGS[sdk=iphoneos*]" = (
+					"$(inherited)",
+					"-lroothide",
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.xiaoliang.keyChainTools;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
 				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_INCLUDE_PATHS = "$(inherited) $(SRCROOT)/libs/roothide-devkit/libroothide";
+				SWIFT_OBJC_BRIDGING_HEADER = "keyChainTools/Supporting/keyChainTools-Bridging-Header.h";
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
