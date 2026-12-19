@@ -50,7 +50,7 @@ Xcode 对 `iphoneos` 目标使用 `CODE_SIGNING_ALLOWED=NO` 关闭系统签名�
    brew install ldid-procursus          # Homebrew（推荐）
    sudo port install ldid-procursus     # MacPorts（推荐）
    ```
-   确认可用：`ldid -h`。
+   确认可用：`ldid --help`（或直接运行 `ldid` 查看用法）。
 
 2. Xcode 运行目标选 **iphoneos（真机）**，工程/命令行使用：
    ```sh
@@ -67,7 +67,7 @@ Xcode 对 `iphoneos` 目标使用 `CODE_SIGNING_ALLOWED=NO` 关闭系统签名�
 
 ## 3. 运行时 backend 检测
 
-`RoothideCompat` 在首次调用 `jbroot` / `rootfs` / `jbrand`（或 `rh_compat_backend()`）时按顺序探测并选择 backend，所有日志以 **`[RoothideCompat]`** 为前缀：
+`RoothideCompat` 在 App 启动时（`keyChainToolsApp.init`）会调用 `rh_compat_backend()` 并按顺序探测并选择 backend，所有日志以 **`[RoothideCompat]`** 为前缀：
 
 | backend | 含义 |
 | --- | --- |

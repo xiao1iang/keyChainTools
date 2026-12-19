@@ -51,6 +51,9 @@ APP_DIR="${CODESIGNING_FOLDER_PATH:?CODESIGNING_FOLDER_PATH is not set}"
 EXEC_NAME="${EXECUTABLE_NAME:?EXECUTABLE_NAME is not set}"
 MAIN_EXEC="${APP_DIR}/${EXEC_NAME}"
 ENTITLEMENTS="${CODE_SIGN_ENTITLEMENTS:-}"
+if [[ -n "${ENTITLEMENTS}" && "${ENTITLEMENTS}" != /* ]]; then
+    ENTITLEMENTS="${SRCROOT}/${ENTITLEMENTS}"
+fi
 
 if [[ ! -f "${MAIN_EXEC}" ]]; then
     echo "ldid-sign: ERROR: main executable not found: ${MAIN_EXEC}" >&2

@@ -10,6 +10,12 @@ import SwiftData
 
 @main
 struct keyChainToolsApp: App {
+    init() {
+        // Initialize the RootHide compatibility layer early so the selected
+        // backend is logged and jbroot discovery happens at launch.
+        _ = rh_compat_backend()
+    }
+
     var sharedModelContainer: ModelContainer = {
         let schema = Schema([
             Item.self,

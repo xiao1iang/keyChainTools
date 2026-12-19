@@ -197,7 +197,7 @@ check_symbols() { # $1=tag $2=exe
   local tag="$1" exe="$2" tok missing="" found=""
   local defined
   defined="$(defined_symbols "$exe")"
-  for tok in jbroot rootfs jbrand; do
+  for tok in jbroot rootfs jbrand rh_compat_backend; do
     if printf '%s\n' "$defined" | grep -q "$tok"; then
       found="$found $(printf '%s\n' "$defined" | grep "$tok" | tr '\n' ' ')"
     else
