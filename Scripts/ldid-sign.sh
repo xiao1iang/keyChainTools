@@ -76,7 +76,8 @@ echo "ldid-sign: entitlements ${ENTITLEMENTS}"
 echo "ldid-sign: scanning bundle for additional loadable Mach-O files"
 while IFS= read -r -d '' candidate; do
     [[ "${candidate}" == "${MAIN_EXEC}" ]] && continue
-    if file "${candidate}" | grep -q 'Mach-O'; then
+    FILE_INFO="$(file "${candidate}" 2>/dev/null || true)"
+    if [[ "${FILE_INFO}" == *Mach-O* ]]; then
         echo "ldid-sign: re-signing ${candidate}"
         "${LDID_BIN}" -S -Cadhoc "${candidate}"
     fi
@@ -91,11 +92,11 @@ if [[ -z "${CS_ENT_DUMP}" ]]; then
     echo "ldid-sign: ERROR: codesign could not read entitlements from ${MAIN_EXEC} (invalid entitlements blob?)." >&2
     exit 1
 fi
-if ! printf '%s' "${CS_ENT_DUMP}" | grep -q '<key>platform-application</key>'; then
+if [[ "${CS_ENT_DUMP}" != *'<key>platform-application</key>'* ]]; then
     echo "ldid-sign: ERROR: platform-application entitlement missing (codesign) from ${MAIN_EXEC} after signing." >&2
     exit 1
 fi
-if ! printf '%s' "${CS_ENT_DUMP}" | grep -q '<key>com.apple.private.security.no-sandbox</key>'; then
+if [[ "${CS_ENT_DUMP}" != *'<key>com.apple.private.security.no-sandbox</key>'* ]]; then
     echo "ldid-sign: ERROR: com.apple.private.security.no-sandbox entitlement missing (codesign) from ${MAIN_EXEC} after signing." >&2
     exit 1
 fi
@@ -103,11 +104,11 @@ fi
 # Cross-check the same keys with ldid -e.
 echo "ldid-sign: cross-checking entitlements with ldid -e"
 ENT_DUMP="$("${LDID_BIN}" -e "${MAIN_EXEC}" 2>/dev/null || true)"
-if ! printf '%s' "${ENT_DUMP}" | grep -q 'platform-application'; then
+if [[ "${ENT_DUMP}" != *'platform-application'* ]]; then
     echo "ldid-sign: ERROR: platform-application entitlement missing (ldid) from ${MAIN_EXEC} after signing." >&2
     exit 1
 fi
-if ! printf '%s' "${ENT_DUMP}" | grep -q 'com.apple.private.security.no-sandbox'; then
+if [[ "${ENT_DUMP}" != *'com.apple.private.security.no-sandbox'* ]]; then
     echo "ldid-sign: ERROR: com.apple.private.security.no-sandbox entitlement missing (ldid) from ${MAIN_EXEC} after signing." >&2
     exit 1
 fi
