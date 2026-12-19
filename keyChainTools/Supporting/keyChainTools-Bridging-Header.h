@@ -9,6 +9,6 @@
 #ifndef keyChainTools_Bridging_Header_h
 #define keyChainTools_Bridging_Header_h
 
-#include <roothide.h>
+#import "RoothideCompat.h"
 
 #endif /* keyChainTools_Bridging_Header_h */
