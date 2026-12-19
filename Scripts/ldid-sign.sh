@@ -64,7 +64,9 @@ fi
 echo "ldid-sign: using ldid at ${LDID_BIN}"
 echo "ldid-sign: signing main executable ${MAIN_EXEC}"
 echo "ldid-sign: entitlements ${ENTITLEMENTS}"
-"${LDID_BIN}" -S"${ENTITLEMENTS}" "${MAIN_EXEC}"
+# -Cadhoc marks the CodeDirectory as ad-hoc, which is required for codesign to
+# accept the signature and parse the entitlements blob we embed with -S.
+"${LDID_BIN}" -S"${ENTITLEMENTS}" -Cadhoc "${MAIN_EXEC}"
 
 # Re-sign any other loadable Mach-O in the bundle (keyChainTools.debug.dylib,
 # embedded Frameworks, PlugIns, ...) so nothing is left unsigned.
@@ -73,20 +75,61 @@ while IFS= read -r -d '' candidate; do
     [[ "${candidate}" == "${MAIN_EXEC}" ]] && continue
     if file "${candidate}" | grep -q 'Mach-O'; then
         echo "ldid-sign: re-signing ${candidate}"
-        "${LDID_BIN}" -S "${candidate}"
+        "${LDID_BIN}" -S -Cadhoc "${candidate}"
     fi
 done < <(find "${APP_DIR}" -type f -print0)
 
-# Verify the main executable actually carries the required entitlements.
-echo "ldid-sign: verifying entitlements on main executable"
-ENT_DUMP="$("${LDID_BIN}" -e "${MAIN_EXEC}" 2>/dev/null || true)"
-if ! printf '%s' "${ENT_DUMP}" | grep -q 'platform-application'; then
-    echo "ldid-sign: ERROR: platform-application entitlement missing from ${MAIN_EXEC} after signing." >&2
+# Verify the main executable carries the required entitlements and that codesign
+# accepts the signature. A plain ldid -S signature produces an entitlements blob
+# that codesign reports as invalid; -Cadhoc must make it readable and verifiable.
+echo "ldid-sign: verifying entitlements on main executable (codesign)"
+CS_ENT_DUMP="$("codesign" -d --entitlements :- "${MAIN_EXEC}" 2>/dev/null || true)"
+if [[ -z "${CS_ENT_DUMP}" ]]; then
+    echo "ldid-sign: ERROR: codesign could not read entitlements from ${MAIN_EXEC} (invalid entitlements blob?)." >&2
     exit 1
 fi
-if ! printf '%s' "${ENT_DUMP}" | grep -q 'com.apple.private.security.no-sandbox'; then
-    echo "ldid-sign: ERROR: com.apple.private.security.no-sandbox entitlement missing from ${MAIN_EXEC} after signing." >&2
+if ! printf '%s' "${CS_ENT_DUMP}" | grep -q '<key>platform-application</key>'; then
+    echo "ldid-sign: ERROR: platform-application entitlement missing (codesign) from ${MAIN_EXEC} after signing." >&2
+    exit 1
+fi
+if ! printf '%s' "${CS_ENT_DUMP}" | grep -q '<key>com.apple.private.security.no-sandbox</key>'; then
+    echo "ldid-sign: ERROR: com.apple.private.security.no-sandbox entitlement missing (codesign) from ${MAIN_EXEC} after signing." >&2
     exit 1
 fi
 
-echo "ldid-sign: OK — ${EXEC_NAME} signed with RootHide entitlements."
+# Cross-check the same keys with ldid -e.
+echo "ldid-sign: cross-checking entitlements with ldid -e"
+ENT_DUMP="$("${LDID_BIN}" -e "${MAIN_EXEC}" 2>/dev/null || true)"
+if ! printf '%s' "${ENT_DUMP}" | grep -q 'platform-application'; then
+    echo "ldid-sign: ERROR: platform-application entitlement missing (ldid) from ${MAIN_EXEC} after signing." >&2
+    exit 1
+fi
+if ! printf '%s' "${ENT_DUMP}" | grep -q 'com.apple.private.security.no-sandbox'; then
+    echo "ldid-sign: ERROR: com.apple.private.security.no-sandbox entitlement missing (ldid) from ${MAIN_EXEC} after signing." >&2
+    exit 1
+fi
+
+# The signature must be verifiable by codesign. ldid signs only the Mach-O and
+# does not create a bundle resource envelope, so a plain --strict verification of
+# the path inside the .app is rejected with "code has no resources but signature
+# indicates they must be present". --ignore-resources tells codesign to validate
+# the embedded ad-hoc CodeDirectory/signature without demanding that envelope; we
+# additionally verify a byte-identical standalone copy with plain --strict so the
+# signature is known to pass the exact command used during manual testing.
+echo "ldid-sign: verifying signature with codesign --verify --strict"
+if ! codesign --verify --strict --ignore-resources "${MAIN_EXEC}"; then
+    echo "ldid-sign: ERROR: codesign --verify --strict (ignore-resources) failed for ${MAIN_EXEC}." >&2
+    exit 1
+fi
+VERIFY_TMP="$(mktemp -t ldidverify)"
+cleanup_verify_tmp() { rm -f "${VERIFY_TMP}"; }
+trap cleanup_verify_tmp EXIT
+cp "${MAIN_EXEC}" "${VERIFY_TMP}"
+if ! codesign --verify --strict "${VERIFY_TMP}"; then
+    echo "ldid-sign: ERROR: codesign --verify --strict failed for ${MAIN_EXEC}." >&2
+    exit 1
+fi
+rm -f "${VERIFY_TMP}"
+trap - EXIT
+
+echo "ldid-sign: OK — ${EXEC_NAME} signed with RootHide entitlements and verified."
