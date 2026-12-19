@@ -47,8 +47,8 @@ Xcode 对 `iphoneos` 目标使用 `CODE_SIGNING_ALLOWED=NO` 关闭系统签名�
 
 1. 安装 `ldid`（任选其一）：
    ```sh
-   brew install ldid          # Homebrew
-   sudo port install ldid     # MacPorts
+   brew install ldid-procursus          # Homebrew（推荐）
+   sudo port install ldid-procursus     # MacPorts（推荐）
    ```
    确认可用：`ldid -h`。
 
@@ -67,7 +67,7 @@ Xcode 对 `iphoneos` 目标使用 `CODE_SIGNING_ALLOWED=NO` 关闭系统签名�
 
 ## 3. 运行时 backend 检测
 
-`RoothideCompat` 启动时按顺序探测并选择 backend，所有日志以 **`[RoothideCompat]`** 为前缀：
+`RoothideCompat` 在首次调用 `jbroot` / `rootfs` / `jbrand`（或 `rh_compat_backend()`）时按顺序探测并选择 backend，所有日志以 **`[RoothideCompat]`** 为前缀：
 
 | backend | 含义 |
 | --- | --- |
@@ -114,7 +114,7 @@ APP=build/VerifyDD/Build/Products/Release-iphoneos/keyChainTools.app
 EXE="$APP/keyChainTools"          # 用 `plutil -extract CFBundleExecutable raw -o - "$APP/Info.plist"` 确认名字
 
 # a. 不应出现 jbroot 硬链接
-otool -L "$EXE" | grep jbroothide.dylib && echo "BAD: still linked"
+otool -L "$EXE" | grep libroothide.dylib && echo "BAD: still linked"
 
 # b. 应能看到已定义的 jbroot/rootfs/jbrand 符号
 nm -gU "$EXE" | grep -E 'jbroot|rootfs|jbrand'
