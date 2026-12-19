@@ -198,10 +198,10 @@ EOF
     chmod 0755 "${stage}/DEBIAN/postinst"
     chmod 0644 "${stage}/DEBIAN/control"
 
-    # Debian data/control tarballs must be named exactly control.tar.gz and
-    # data.tar.gz inside the ar archive. Keep ./ paths and avoid macOS AppleDouble files.
-    ( cd "${stage}" && COPYFILE_DISABLE=1 "$TAR" -czf control.tar.gz ./DEBIAN )
-    ( cd "${stage}" && COPYFILE_DISABLE=1 "$TAR" -czf data.tar.gz ./Applications )
+    # The control tarball must contain control/postinst at its ROOT (not under
+    # DEBIAN/); Sileo/dpkg reject a deb whose control archive has a DEBIAN/ prefix.
+    ( cd "${stage}/DEBIAN" && COPYFILE_DISABLE=1 "$TAR" --uid 0 --gid 0 -czf "${stage}/control.tar.gz" ./control ./postinst )
+    ( cd "${stage}" && COPYFILE_DISABLE=1 "$TAR" --uid 0 --gid 0 -czf data.tar.gz ./Applications )
     printf '2.0\n' >"${stage}/debian-binary"
     # ar member order matters: debian-binary, control.tar.gz, data.tar.gz.
     # macOS /usr/bin/ar rejects non-Mach-O members (ranlib warning + empty archive),
