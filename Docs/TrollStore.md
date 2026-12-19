@@ -2,6 +2,8 @@
 
 本文说明 `keyChainTools` 在**未越狱**设备上通过 TrollStore 安装运行的方式。
 
+> 越狱设备通过 Sileo 安装 `.deb` 见 [`Docs/Debian.md`](./Debian.md)。
+
 > 状态：已完成本机编译、ldid 签名、`otool`/`codesign` 静态校验与模拟器启动验证；
 > **未在真机 TrollStore 环境实测**（当前无 iOS 设备连接），真机安装/启动需自行验证。
 
