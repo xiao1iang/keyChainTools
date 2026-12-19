@@ -28,6 +28,24 @@
 #import <string.h>
 #import <sys/param.h>
 
+/*
+ * Keep every public entry point even when the app has no call sites yet.
+ * The Swift layer does not invoke jbroot()/rootfs()/jbrand() today, so a plain
+ * Release build would otherwise drop these symbols. Two attributes are needed:
+ *   - used: on Mach-O clang lowers this to a .no_dead_strip directive, which
+ *     the linker honours under DEAD_CODE_STRIPPING=YES, keeping the wrappers
+ *     and their static dependencies alive.
+ *   - visibility("default"): Release sets GCC_SYMBOLS_PRIVATE_EXTERN=YES
+ *     (hidden visibility), which would make the symbols "private external" and
+ *     invisible to `nm -gU`. Forcing default visibility exports them so they
+ *     remain discoverable/global, matching the Debug behaviour.
+ */
+#if defined(__GNUC__) || defined(__clang__)
+#define RH_COMPAT_USED __attribute__((used, visibility("default")))
+#else
+#define RH_COMPAT_USED
+#endif
+
 #pragma mark - Backend state
 
 typedef enum {
@@ -366,12 +384,12 @@ static void rh_init_once(void) {
 
 #pragma mark - Public C API
 
-const char *rh_compat_backend(void) {
+RH_COMPAT_USED const char *rh_compat_backend(void) {
     rh_init_once();
     return rh_backend_name();
 }
 
-const char *jbroot(const char *path) {
+RH_COMPAT_USED const char *jbroot(const char *path) {
     rh_init_once();
     if (path == NULL) {
         return NULL;
@@ -391,7 +409,7 @@ const char *jbroot(const char *path) {
     }
 }
 
-const char *rootfs(const char *path) {
+RH_COMPAT_USED const char *rootfs(const char *path) {
     rh_init_once();
     if (path == NULL) {
         return NULL;
@@ -411,7 +429,7 @@ const char *rootfs(const char *path) {
     }
 }
 
-const char *jbroot_alloc(const char *path) {
+RH_COMPAT_USED const char *jbroot_alloc(const char *path) {
     rh_init_once();
     if (path == NULL) {
         return NULL;
@@ -423,7 +441,7 @@ const char *jbroot_alloc(const char *path) {
     return result ? strdup(result) : NULL;
 }
 
-const char *rootfs_alloc(const char *path) {
+RH_COMPAT_USED const char *rootfs_alloc(const char *path) {
     rh_init_once();
     if (path == NULL) {
         return NULL;
@@ -435,7 +453,7 @@ const char *rootfs_alloc(const char *path) {
     return result ? strdup(result) : NULL;
 }
 
-const char *jbrootat_alloc(int fd, const char *path) {
+RH_COMPAT_USED const char *jbrootat_alloc(int fd, const char *path) {
     rh_init_once();
     if (g_backend == RHBACKEND_ROOTHIDE && g_p_jbrootat_alloc != NULL) {
         return g_p_jbrootat_alloc(fd, path);
@@ -466,7 +484,7 @@ const char *jbrootat_alloc(int fd, const char *path) {
     }
 }
 
-unsigned long long jbrand(void) {
+RH_COMPAT_USED unsigned long long jbrand(void) {
     rh_init_once();
     if (g_backend == RHBACKEND_ROOTHIDE && g_p_jbrand != NULL) {
         return g_p_jbrand();
@@ -477,7 +495,7 @@ unsigned long long jbrand(void) {
 
 #pragma mark - Objective-C overloads
 
-NSString * _Nonnull __attribute__((overloadable)) jbroot(NSString * _Nonnull path) {
+NSString * _Nonnull __attribute__((overloadable, used, visibility("default"))) jbroot(NSString * _Nonnull path) {
     rh_init_once();
     if (path == nil) {
         return path;
@@ -495,7 +513,7 @@ NSString * _Nonnull __attribute__((overloadable)) jbroot(NSString * _Nonnull pat
     return rh_transform_jbroot(path);
 }
 
-NSString * _Nonnull __attribute__((overloadable)) rootfs(NSString * _Nonnull path) {
+NSString * _Nonnull __attribute__((overloadable, used, visibility("default"))) rootfs(NSString * _Nonnull path) {
     rh_init_once();
     if (path == nil) {
         return path;
