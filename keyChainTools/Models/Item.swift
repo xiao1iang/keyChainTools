@@ -6,13 +6,13 @@
 //
 
 import Foundation
-import SwiftData
 
-@Model
-final class Item {
+struct Item: Identifiable, Codable, Equatable {
+    var id: UUID
     var timestamp: Date
-    
-    init(timestamp: Date) {
+
+    init(id: UUID = UUID(), timestamp: Date) {
+        self.id = id
         self.timestamp = timestamp
     }
 }

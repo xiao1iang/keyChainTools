@@ -2,6 +2,8 @@
 
 本文说明 `keyChainTools` 在 RootHide 越狱环境下的 Xcode 构建、签名与运行方式，以及如何用脚本验证修复是否生效。
 
+> 未越狱设备通过 TrollStore 安装（TIPA 打包）见 [`Docs/TrollStore.md`](./TrollStore.md)。
+
 > 状态：当前仅完成本机编译与静态验证（`otool` / `nm` / `codesign` / `ldid`）。**未在真机或真越狱环境实测**，真机行为需用户自行验证。
 
 ---
