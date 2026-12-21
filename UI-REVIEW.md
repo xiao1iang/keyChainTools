@@ -8,6 +8,7 @@
 2. **吸收 B 的真实访问组展示**：列表行 meta 改为 `类型名 · 真实 access group / bundle id · 修改时间`（bundle id 用等宽、middle 截断），例如 `com.tencent.xin`、`ph.telegra.Telegraph`；详情页展示 team 前缀的完整 access group 与 bundle id。数据由 12 条、跨 **9 个真实访问组**组成。
 3. **新增独立编辑页**：`KeychainItemEditorView`（新增 / 编辑 Generic Password 表单，mock 保存），从列表 `+` 与详情页「编辑条目」进入；沿用 A 的 teal / 临床仪表语言，不引入 B 的蓝色。
 4. **补深色截图**：新增 `03-settings-dark.png`，并确认设置页 footer「keyChainTools · 本地运行，不联网」常驻于 tab bar 之上、不被遮挡。
+5. **环境页顶部卡片吸收 B 的绿色处理**：按用户反馈，把 B「当前环境」卡片的配色并入 A——卡片整体改用极淡绿色渐变 wash（`green.opacity(0.12)` → 卡片底）、左侧环境图标改为浅绿圆形底 + 绿色盾牌、`已就绪` 胶囊浅绿底 + 绿对勾、jbroot / 系统 / App 版本行的小图标改为绿色系；保持 A 的排版、字体、圆角、间距与整体 teal 设计语言不变（未采用 B 的蓝色体系）。已重截 `02-environment.png`（浅色）与 `02-environment-dark.png`（深色）。
 
 ## 1. 设计方向 / 视觉决策
 
@@ -15,7 +16,7 @@
 
 **物理场景：** 安全向高级用户，夜里在昏暗房间解锁越狱 iPhone 检查钥匙串——界面像一台临床仪表，冷静、精确、可读。完整支持浅色 / 深色两套外观，全用系统语义色自适应。
 
-**色彩策略：克制（Restrained）。** 中性系统底 + 唯一交互 tint「验真青」teal（浅色 `#0A7D70` / 深色 `#2FD9C4`，写入 `AccentColor` 资产双外观）。状态色独立且仅作语义：PASS 绿 / FAIL 红 / INFO 蓝 / WARN 橙，**图标 + 文字双编码**。类型色：密码=青、网络密网=蓝、证书=绿、密钥=橙、身份=紫。
+**色彩策略：克制（Restrained）。** 中性系统底 + 唯一交互 tint「验真青」teal（浅色 `#0A7D70` / 深色 `#2FD9C4`，写入 `AccentColor` 资产双外观）。状态色独立且仅作语义：PASS 绿 / FAIL 红 / INFO 蓝 / WARN 橙，**图标 + 文字双编码**。类型色：密码=青、网络密网=蓝、证书=绿、密钥=橙、身份=紫。环境页「当前环境」卡片另用极淡**环境状态绿**渐变 wash + 绿色盾牌 / 行图标 / 已就绪胶囊，表达「环境就绪」，与交互 teal 并存。
 
 **字体：** 系统 SF Pro，全部 Dynamic Type 文本样式；路径 / jbroot / access group / bundle id / OSStatus 等等宽，仅用于「证据」数据。
 
@@ -41,7 +42,7 @@ RootTabView (TabView)
 │   └── 空态（无条目 / 无搜索结果 / 筛选无结果）
 ├── KeychainItemEditorView（独立表单页：新增 / 编辑 Generic Password）
 ├── 环境 EnvironmentView
-│   ├── 当前环境卡片（RootHide · backend=roothide · 已就绪 · jbroot/iOS/版本）
+│   ├── 当前环境卡片（RootHide · backend=roothide · 已就绪 · jbroot/iOS/版本；绿色渐变 wash + 绿色圆形盾牌 + 绿色行图标）
 │   ├── Keychain 能力卡片（本 App 组可读写 · 可见访问组 9 个 · 跨组浏览 已声明/待验证）
 │   ├── 所有已知类型（5 种，当前项高亮 + 「当前」胶囊）
 │   ├── 原始证据（DisclosureGroup）

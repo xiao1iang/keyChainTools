@@ -41,50 +41,57 @@ struct EnvironmentView: View {
     // MARK: - Hero
 
     private var heroCard: some View {
-        Card {
-            VStack(alignment: .leading, spacing: Theme.Space.l) {
-                HStack(spacing: Theme.Space.m) {
-                    RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous)
-                        .fill(Theme.accent.opacity(0.14))
-                        .frame(width: 48, height: 48)
-                        .overlay(
-                            Image(systemName: "lock.shield.fill")
-                                .font(.system(size: 24, weight: .semibold))
-                                .foregroundColor(Theme.accent)
-                        )
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("RootHide")
-                            .font(.title2.weight(.bold))
-                            .foregroundColor(Theme.textPrimary)
-                        Text("backend=\(EnvironmentMock.backend)")
-                            .font(.system(.subheadline, design: .monospaced))
-                            .foregroundColor(Theme.textSecondary)
-                    }
-
-                    Spacer(minLength: Theme.Space.s)
-
-                    TagPill(text: "已就绪", tint: .green,
-                            systemImage: "checkmark.circle.fill", filled: true)
+        VStack(alignment: .leading, spacing: Theme.Space.l) {
+            HStack(spacing: Theme.Space.m) {
+                ZStack {
+                    Circle()
+                        .fill(Color.green.opacity(0.16))
+                        .frame(width: 52, height: 52)
+                    Image(systemName: "shield.lefthalf.filled")
+                        .font(.system(size: 24, weight: .semibold))
+                        .foregroundColor(.green)
                 }
 
-                Rectangle().fill(Theme.hairline.opacity(0.6)).frame(height: 0.5)
-
-                VStack(spacing: Theme.Space.m) {
-                    heroFact("folder.badge.gearshape", "jbroot", EnvironmentMock.jbroot, mono: true)
-                    heroFact("iphone", "系统", EnvironmentMock.iosVersion)
-                    heroFact("shippingbox", "App 版本", EnvironmentMock.appVersion)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("RootHide")
+                        .font(.title2.weight(.bold))
+                        .foregroundColor(Theme.textPrimary)
+                    Text("backend=\(EnvironmentMock.backend)")
+                        .font(.system(.subheadline, design: .monospaced))
+                        .foregroundColor(Theme.textSecondary)
                 }
+
+                Spacer(minLength: Theme.Space.s)
+
+                TagPill(text: "已就绪", tint: .green,
+                        systemImage: "checkmark.circle.fill", filled: true)
             }
-            .padding(Theme.Space.l)
+
+            Rectangle().fill(Theme.hairline.opacity(0.6)).frame(height: 0.5)
+
+            VStack(spacing: Theme.Space.m) {
+                heroFact("folder.badge.gearshape", "jbroot", EnvironmentMock.jbroot, mono: true)
+                heroFact("iphone", "系统", EnvironmentMock.iosVersion)
+                heroFact("shippingbox", "App 版本", EnvironmentMock.appVersion)
+            }
         }
+        .padding(Theme.Space.l)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            LinearGradient(
+                colors: [Color.green.opacity(0.12), Theme.cardBackground],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        )
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
     }
 
     private func heroFact(_ symbol: String, _ label: String, _ value: String, mono: Bool = false) -> some View {
         HStack(spacing: Theme.Space.m) {
             Image(systemName: symbol)
                 .font(.system(size: 14, weight: .medium))
-                .foregroundColor(Theme.textSecondary)
+                .foregroundColor(.green)
                 .frame(width: 22)
             Text(label)
                 .font(.subheadline)
