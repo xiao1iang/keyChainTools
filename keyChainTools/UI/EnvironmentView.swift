@@ -4,17 +4,28 @@
 //
 //  Page 2 — 环境。一眼看懂当前运行环境与 Keychain 能力，证据可展开，自检分层。
 //
+//  数据来源：Supporting/EnvironmentProbe.swift（真实运行时探测）与
+//  Supporting/EnvironmentSelfCheck.swift（真实 Keychain 自检）。不再使用
+//  静态 mock 数据。视觉语言（绿色渐变 Hero、绿色盾牌、胶囊、卡片、间距、
+//  圆角）沿用 A 基线，未改动设计系统。
+//
 
 import SwiftUI
 
 struct EnvironmentView: View {
-    @State private var evidenceExpanded = false
+    @State private var probe = EnvironmentProbe.current()
+    @State private var capability = KeychainCapability.pending
+    @State private var results: [EnvironmentCheckResult] = []
+    @State private var hasRun = false
     @State private var isRunning = false
-    @State private var lastRunText = EnvironmentMock.selfCheckTime
+    @State private var lastRunText: String?
+    @State private var evidenceExpanded = false
 
-    private var passCount: Int { EnvironmentMock.selfCheckResults.filter { $0.status == .pass }.count }
-    private var infoCount: Int { EnvironmentMock.selfCheckResults.filter { $0.status == .info }.count }
-    private var failCount: Int { EnvironmentMock.selfCheckResults.filter { $0.status == .fail }.count }
+    // MARK: - Derived summary counts
+
+    private var passCount: Int { results.filter { $0.status == .pass }.count }
+    private var infoCount: Int { results.filter { $0.status == .info }.count }
+    private var failCount: Int { results.filter { $0.status == .fail }.count }
 
     var body: some View {
         NavigationView {
@@ -36,9 +47,43 @@ struct EnvironmentView: View {
             .navigationBarTitleDisplayMode(.large)
         }
         .navigationViewStyle(.stack)
+        .onAppear {
+            // Screenshot-only hook: `-uiRunSelfCheck` auto-runs the real self
+            // check so a captured image can show actual PASS/FAIL results.
+            // Normal launches never pass this argument.
+            if ProcessInfo.processInfo.arguments.contains("-uiRunSelfCheck") {
+                runSelfCheck()
+            } else {
+                refreshSnapshot()
+            }
+        }
     }
 
     // MARK: - Hero
+
+    /// Status pill text/tint derived from the *real* detected environment.
+    /// stub / plain-app environments must not claim "已就绪".
+    private var heroStatusText: String {
+        switch probe.activeKind {
+        case .rootHide, .dopamineRootless, .rootful: return "已就绪"
+        case .trollStore: return "TrollStore"
+        case .normalApp: return probe.backend == "stub" ? "普通环境" : "受限"
+        }
+    }
+
+    private var heroStatusTint: Color {
+        switch probe.activeKind {
+        case .rootHide, .dopamineRootless, .rootful, .trollStore: return .green
+        case .normalApp: return Theme.textSecondary
+        }
+    }
+
+    private var heroStatusSymbol: String {
+        switch probe.activeKind {
+        case .rootHide, .dopamineRootless, .rootful, .trollStore: return "checkmark.circle.fill"
+        case .normalApp: return "minus.circle.fill"
+        }
+    }
 
     private var heroCard: some View {
         VStack(alignment: .leading, spacing: Theme.Space.l) {
@@ -53,26 +98,27 @@ struct EnvironmentView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("RootHide")
+                    Text(probe.activeKind.rawValue)
                         .font(.title2.weight(.bold))
                         .foregroundColor(Theme.textPrimary)
-                    Text("backend=\(EnvironmentMock.backend)")
+                    Text("backend=\(probe.backend)")
                         .font(.system(.subheadline, design: .monospaced))
                         .foregroundColor(Theme.textSecondary)
                 }
 
                 Spacer(minLength: Theme.Space.s)
 
-                TagPill(text: "已就绪", tint: .green,
-                        systemImage: "checkmark.circle.fill", filled: true)
+                TagPill(text: heroStatusText, tint: heroStatusTint,
+                        systemImage: heroStatusSymbol, filled: true)
             }
 
             Rectangle().fill(Theme.hairline.opacity(0.6)).frame(height: 0.5)
 
             VStack(spacing: Theme.Space.m) {
-                heroFact("folder.badge.gearshape", "jbroot", EnvironmentMock.jbroot, mono: true)
-                heroFact("iphone", "系统", EnvironmentMock.iosVersion)
-                heroFact("shippingbox", "App 版本", EnvironmentMock.appVersion)
+                heroFact("folder.badge.gearshape", "jbroot",
+                         probe.jbrootPath ?? "无（非 RootHide）", mono: true)
+                heroFact("iphone", "系统", "iOS \(probe.iosVersion)")
+                heroFact("shippingbox", "App 版本", "\(probe.appVersion) (\(probe.appBuild))")
             }
         }
         .padding(Theme.Space.l)
@@ -108,10 +154,45 @@ struct EnvironmentView: View {
 
     // MARK: - Capability
 
+    /// Real Keychain capability rows, derived from the self-check result and an
+    /// attribute-only access-group scan. No mock numbers.
+    private var capabilityRows: [(symbol: String, title: String, value: String, tint: Color)] {
+        let appGroupValue: String
+        let appGroupTint: Color
+        switch capability.appGroup {
+        case .unknown:
+            appGroupValue = "待验证"; appGroupTint = Theme.textSecondary
+        case .ok:
+            appGroupValue = "可读写"; appGroupTint = .green
+        case .failed:
+            appGroupValue = "失败"; appGroupTint = .red
+        }
+
+        let accessValue = capability.accessGroupScanSucceeded
+            ? "\(capability.visibleAccessGroups.count) 个" : "待验证"
+        let accessTint: Color = capability.accessGroupScanSucceeded ? Theme.accent : Theme.textSecondary
+
+        let crossValue: String
+        let crossTint: Color
+        if !capability.accessGroupScanSucceeded {
+            crossValue = "待验证"; crossTint = Theme.textSecondary
+        } else if capability.visibleAccessGroups.count > 1 {
+            crossValue = "可跨组（\(capability.visibleAccessGroups.count) 组）"; crossTint = .orange
+        } else {
+            crossValue = "仅本 App 组"; crossTint = Theme.textSecondary
+        }
+
+        return [
+            ("key.fill", "本 App 组", appGroupValue, appGroupTint),
+            ("rectangle.stack.badge.person.crop", "可见访问组", accessValue, accessTint),
+            ("arrow.triangle.branch", "跨组浏览", crossValue, crossTint)
+        ]
+    }
+
     private var capabilityCard: some View {
         CardSection("Keychain 能力") {
             VStack(spacing: 0) {
-                ForEach(EnvironmentMock.capabilityFacts) { fact in
+                ForEach(Array(capabilityRows.enumerated()), id: \.offset) { index, fact in
                     HStack(spacing: Theme.Space.m) {
                         Image(systemName: fact.symbol)
                             .font(.system(size: 15, weight: .medium))
@@ -129,7 +210,7 @@ struct EnvironmentView: View {
                     .padding(.horizontal, Theme.Space.l)
                     .padding(.vertical, 2)
 
-                    if fact.id != EnvironmentMock.capabilityFacts.last?.id {
+                    if index != capabilityRows.count - 1 {
                         RowDivider()
                     }
                 }
@@ -143,18 +224,19 @@ struct EnvironmentView: View {
     private var knownEnvironmentCard: some View {
         CardSection("所有已知类型") {
             VStack(spacing: 0) {
-                ForEach(EnvironmentMock.knownEnvironments) { env in
+                ForEach(EnvironmentKind.displayOrder) { env in
+                    let isCurrent = (env == probe.activeKind)
                     HStack(spacing: Theme.Space.m) {
                         Image(systemName: env.symbol)
                             .font(.system(size: 15, weight: .medium))
-                            .foregroundColor(env.isCurrent ? Theme.accent : Theme.textSecondary)
+                            .foregroundColor(isCurrent ? Theme.accent : Theme.textSecondary)
                             .frame(width: 22)
 
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(env.name)
-                                .font(.subheadline.weight(env.isCurrent ? .semibold : .regular))
+                            Text(env.rawValue)
+                                .font(.subheadline.weight(isCurrent ? .semibold : .regular))
                                 .foregroundColor(Theme.textPrimary)
-                            Text(env.detail)
+                            Text(env.summary)
                                 .font(.caption)
                                 .foregroundColor(Theme.textSecondary)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -162,7 +244,7 @@ struct EnvironmentView: View {
 
                         Spacer(minLength: Theme.Space.s)
 
-                        if env.isCurrent {
+                        if isCurrent {
                             TagPill(text: "当前", tint: Theme.accent,
                                     systemImage: "checkmark", filled: true)
                         }
@@ -170,9 +252,9 @@ struct EnvironmentView: View {
                     .frame(minHeight: 48)
                     .padding(.horizontal, Theme.Space.l)
                     .padding(.vertical, 4)
-                    .background(env.isCurrent ? Theme.accent.opacity(0.08) : Color.clear)
+                    .background(isCurrent ? Theme.accent.opacity(0.08) : Color.clear)
 
-                    if env.id != EnvironmentMock.knownEnvironments.last?.id {
+                    if env.id != EnvironmentKind.displayOrder.last?.id {
                         RowDivider(leadingInset: Theme.Space.l + 22 + Theme.Space.m)
                     }
                 }
@@ -182,6 +264,21 @@ struct EnvironmentView: View {
     }
 
     // MARK: - Evidence
+
+    /// Real evidence rows pulled straight from the probe snapshot.
+    private var evidenceRows: [(label: String, value: String)] {
+        var rows: [(label: String, value: String)] = [
+            ("bundle path", probe.bundlePath),
+            ("jbroot", probe.jbrootPath ?? "无"),
+            ("libroothide.dylib",
+             probe.libroothideExists ? probe.libroothidePath : "\(probe.libroothidePath)（不存在）"),
+            ("entitlements", probe.entitlementsSummary)
+        ]
+        if !probe.jbrootScanDirs.isEmpty {
+            rows.append(("jbroot 应用目录", probe.jbrootScanDirs.joined(separator: "\n")))
+        }
+        return rows
+    }
 
     private var evidenceCard: some View {
         CardSection("原始证据") {
@@ -212,7 +309,7 @@ struct EnvironmentView: View {
 
                 if evidenceExpanded {
                     VStack(alignment: .leading, spacing: Theme.Space.m) {
-                        ForEach(EnvironmentMock.evidence) { row in
+                        ForEach(Array(evidenceRows.enumerated()), id: \.offset) { _, row in
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(row.label)
                                     .font(.caption)
@@ -234,6 +331,14 @@ struct EnvironmentView: View {
     }
 
     // MARK: - Self check
+
+    private func uiStatus(_ status: EnvCheckStatus) -> CheckStatus {
+        switch status {
+        case .pass: return .pass
+        case .fail: return .fail
+        case .info: return .info
+        }
+    }
 
     private var selfCheckCard: some View {
         CardSection("运行时自检") {
@@ -257,47 +362,54 @@ struct EnvironmentView: View {
                 .padding(.horizontal, Theme.Space.l)
                 .padding(.top, Theme.Space.l)
 
-                Text(lastRunText)
-                    .font(.caption)
-                    .foregroundColor(Theme.textTertiary)
-                    .padding(.horizontal, Theme.Space.l)
-
-                VStack(spacing: 0) {
-                    ForEach(EnvironmentMock.selfCheckResults) { result in
-                        HStack(alignment: .top, spacing: Theme.Space.m) {
-                            Image(systemName: result.status.symbol)
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundColor(result.status.color)
-                                .frame(width: 22)
-                                .padding(.top, 1)
-
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(result.title)
-                                    .font(.subheadline)
-                                    .foregroundColor(Theme.textPrimary)
-                                if let detail = result.detail {
-                                    Text(detail)
-                                        .font(.caption)
-                                        .foregroundColor(Theme.textSecondary)
-                                        .lineLimit(2)
-                                }
-                            }
-
-                            Spacer(minLength: Theme.Space.s)
-
-                            StatusBadge(status: result.status)
-                        }
-                        .frame(minHeight: 44)
+                if let lastRunText {
+                    Text(lastRunText)
+                        .font(.caption)
+                        .foregroundColor(Theme.textTertiary)
                         .padding(.horizontal, Theme.Space.l)
-                        .padding(.vertical, 6)
-
-                        if result.id != EnvironmentMock.selfCheckResults.last?.id {
-                            RowDivider(leadingInset: Theme.Space.l + 22 + Theme.Space.m)
-                        }
-                    }
+                } else if !hasRun {
+                    Text("点击上方按钮对当前环境运行 8 项真实自检。")
+                        .font(.caption)
+                        .foregroundColor(Theme.textTertiary)
+                        .padding(.horizontal, Theme.Space.l)
                 }
 
-                summaryBar
+                if hasRun {
+                    VStack(spacing: 0) {
+                        ForEach(results) { result in
+                            HStack(alignment: .top, spacing: Theme.Space.m) {
+                                Image(systemName: uiStatus(result.status).symbol)
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundColor(uiStatus(result.status).color)
+                                    .frame(width: 22)
+                                    .padding(.top, 1)
+
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(result.title)
+                                        .font(.subheadline)
+                                        .foregroundColor(Theme.textPrimary)
+                                    Text(result.detail)
+                                        .font(.caption)
+                                        .foregroundColor(Theme.textSecondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+
+                                Spacer(minLength: Theme.Space.s)
+
+                                StatusBadge(status: uiStatus(result.status))
+                            }
+                            .frame(minHeight: 44)
+                            .padding(.horizontal, Theme.Space.l)
+                            .padding(.vertical, 6)
+
+                            if result.id != results.last?.id {
+                                RowDivider(leadingInset: Theme.Space.l + 22 + Theme.Space.m)
+                            }
+                        }
+                    }
+
+                    summaryBar
+                }
             }
             .padding(.bottom, Theme.Space.s)
         }
@@ -323,18 +435,55 @@ struct EnvironmentView: View {
     }
 
     private var footerNote: some View {
-        Text("环境信息为本地 mock 数据，用于 UI 原型演示，不进行真实探测。")
+        Text("环境信息来自本地运行时探测。")
             .font(.caption)
             .foregroundColor(Theme.textTertiary)
             .frame(maxWidth: .infinity, alignment: .center)
             .padding(.top, Theme.Space.xs)
     }
 
-    private func runSelfCheck() {
-        isRunning = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
-            isRunning = false
-            lastRunText = "上次检测 · 刚刚"
+    // MARK: - Actions
+
+    /// Refresh the probe + capability off the main thread; SecItem calls and
+    /// filesystem scans never block the first frame.
+    private func refreshSnapshot() {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let snapshot = EnvironmentProbe.current()
+            let cap = EnvironmentSelfCheck.capability()
+            DispatchQueue.main.async {
+                probe = snapshot
+                capability = cap
+            }
         }
+    }
+
+    private func runSelfCheck() {
+        guard !isRunning else { return }
+        isRunning = true
+        DispatchQueue.global(qos: .userInitiated).async {
+            let snapshot = EnvironmentProbe.current()
+            let checkResults = EnvironmentSelfCheck.run(probe: snapshot)
+            let cap = EnvironmentSelfCheck.capability()
+            DispatchQueue.main.async {
+                probe = snapshot
+                results = checkResults
+                capability = cap
+                hasRun = true
+                isRunning = false
+                lastRunText = "上次检测 · 刚刚"
+                #if DEBUG
+                print("[ENV-PROBE] kind=\(snapshot.activeKind.rawValue) backend=\(snapshot.backend) jbroot=\(snapshot.jbrootPath ?? "nil")")
+                for r in checkResults {
+                    print("[ENV-SELFCHECK] \(r.status.rawValue) | \(r.title) | \(r.detail)")
+                }
+                #endif
+            }
+        }
+    }
+}
+
+struct EnvironmentView_Previews: PreviewProvider {
+    static var previews: some View {
+        EnvironmentView()
     }
 }
