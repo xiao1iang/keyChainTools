@@ -9,18 +9,16 @@ import SwiftUI
 
 @main
 struct keyChainToolsApp: App {
-    @StateObject private var store = ItemStore()
-
     init() {
         // Initialize the RootHide compatibility layer early so the selected
         // backend is logged and jbroot discovery happens at launch.
+        // (Unchanged — the compat layer is part of the shipping app, not the UI.)
         _ = rh_compat_backend()
     }
 
     var body: some Scene {
         WindowGroup {
-            ContentView()
-                .environmentObject(store)
+            RootTabView()
         }
     }
 }
