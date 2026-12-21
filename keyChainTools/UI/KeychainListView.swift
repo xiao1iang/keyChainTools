@@ -22,13 +22,10 @@ struct KeychainListView: View {
     // MARK: - Derived data
 
     private var filtered: [KeychainItem] {
-        store.items
-            .filter { item in
-                (selectedType == nil || item.type == selectedType)
-                    && (selectedGroup == nil || item.accessGroup == selectedGroup)
-                    && matchesSearch(item)
-            }
-            .sorted { $0.modifiedAt > $1.modifiedAt }
+        KeychainFilter.apply(store.items,
+                             type: selectedType,
+                             group: selectedGroup,
+                             search: searchText)
     }
 
     private var groupCount: Int {
@@ -37,17 +34,6 @@ struct KeychainListView: View {
 
     private var isFiltering: Bool {
         !searchText.isEmpty || selectedType != nil || selectedGroup != nil
-    }
-
-    private func matchesSearch(_ item: KeychainItem) -> Bool {
-        guard !searchText.isEmpty else { return true }
-        let q = searchText.lowercased()
-        let haystacks = [
-            item.title, item.service, item.account, item.label,
-            item.accessGroup, item.accessGroupFull,
-            item.type.displayName, MockData.appName(for: item.accessGroup)
-        ]
-        return haystacks.contains { $0.lowercased().contains(q) }
     }
 
     private func resetFilters() {
@@ -65,7 +51,13 @@ struct KeychainListView: View {
             List {
                 filterSection
 
-                if filtered.isEmpty {
+                if let error = store.lastError {
+                    errorSection(error)
+                }
+
+                if store.isLoading && store.items.isEmpty {
+                    loadingSection
+                } else if filtered.isEmpty {
                     emptySection
                 } else {
                     Section {
@@ -87,11 +79,12 @@ struct KeychainListView: View {
                 placement: .navigationBarDrawer(displayMode: .always),
                 prompt: Text("搜索 service、account 或标签")
             )
+            .refreshable {
+                await store.refresh()
+            }
             .toolbar { toolbarContent }
             .sheet(isPresented: $showAddSheet) {
-                KeychainItemEditorView(mode: .add) { newItem in
-                    store.addItem(newItem)
-                }
+                KeychainItemEditorView(mode: .add, store: store)
             }
             .alert("进入编辑模式？", isPresented: $showLockConfirm) {
                 Button("进入编辑", role: .destructive) {
@@ -101,8 +94,53 @@ struct KeychainListView: View {
             } message: {
                 Text("编辑模式可新增与删除条目。再次点按锁图标或退出后会恢复只读。")
             }
+            .task {
+                await store.refresh()
+            }
         }
         .navigationViewStyle(.stack)
+    }
+
+    // MARK: - Error / loading
+
+    private func errorSection(_ message: String) -> some View {
+        Section {
+            VStack(alignment: .leading, spacing: Theme.Space.s) {
+                HStack(spacing: Theme.Space.s) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundColor(.orange)
+                    Text("Keychain 读取失败")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundColor(Theme.textPrimary)
+                    Spacer(minLength: 0)
+                    Button("重试") {
+                        Task { await store.refresh() }
+                    }
+                    .font(.subheadline.weight(.medium))
+                    .foregroundColor(Theme.accent)
+                }
+                Text(message)
+                    .font(.system(.footnote, design: .monospaced))
+                    .foregroundColor(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+            }
+            .padding(.vertical, Theme.Space.xs)
+        }
+    }
+
+    private var loadingSection: some View {
+        Section {
+            HStack(spacing: Theme.Space.m) {
+                ProgressView()
+                Text("正在读取钥匙串…")
+                    .font(.subheadline)
+                    .foregroundColor(Theme.textSecondary)
+            }
+            .frame(maxWidth: .infinity, minHeight: 60)
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+        }
     }
 
     // MARK: - Filter header
@@ -198,7 +236,7 @@ struct KeychainListView: View {
                         Text("全部访问组")
                     }
                 }
-                ForEach(MockData.accessGroups) { group in
+                ForEach(store.accessGroups) { group in
                     Button {
                         withAnimation { selectedGroup = group.id }
                     } label: {
