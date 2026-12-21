@@ -5,6 +5,10 @@
 //  UI mock data for the prototype. No real Keychain / Security.framework is
 //  touched — everything here is synthetic and lives only in memory.
 //
+//  Each item carries a real-looking access group / bundle id (e.g.
+//  com.tencent.xin) plus its full, team-prefixed identifier, so the list and
+//  detail can show where an entry actually lives.
+//
 
 import Foundation
 import SwiftUI
@@ -64,17 +68,15 @@ enum KeychainItemType: String, CaseIterable, Identifiable {
     }
 }
 
-// MARK: - Access group
+// MARK: - Access group (derived)
 
-struct AccessGroup: Identifiable, Hashable {
-    let id: String          // full access group identifier
-    let shortName: String   // compact display name
+/// A distinct access group present in the mock data. `id` is the bundle-style
+/// short identifier (e.g. com.tencent.xin); `full` is the team-prefixed group.
+struct AccessGroupInfo: Identifiable {
+    let id: String            // short identifier, also used for filtering
+    let full: String          // team-prefixed full identifier
     let appName: String
-    let bundleID: String
-    let isOrphan: Bool      // no matching installed app
-
-    static func == (lhs: AccessGroup, rhs: AccessGroup) -> Bool { lhs.id == rhs.id }
-    func hash(into hasher: inout Hasher) { hasher.combine(id) }
+    let isOrphan: Bool
 }
 
 // MARK: - Item
@@ -85,7 +87,8 @@ struct KeychainItem: Identifiable {
     let title: String          // human display title
     let service: String        // service / server / label
     let account: String
-    let accessGroupID: String
+    let accessGroup: String    // short bundle-style id, e.g. com.tencent.xin
+    let accessGroupFull: String
     let label: String
     let comment: String
     let modifiedAt: Date
@@ -101,7 +104,8 @@ struct KeychainItem: Identifiable {
         title: String,
         service: String,
         account: String,
-        accessGroupID: String,
+        accessGroup: String,
+        accessGroupFull: String,
         label: String = "",
         comment: String = "",
         modifiedAt: Date,
@@ -116,7 +120,8 @@ struct KeychainItem: Identifiable {
         self.title = title
         self.service = service
         self.account = account
-        self.accessGroupID = accessGroupID
+        self.accessGroup = accessGroup
+        self.accessGroupFull = accessGroupFull
         self.label = label
         self.comment = comment
         self.modifiedAt = modifiedAt
@@ -132,32 +137,33 @@ struct KeychainItem: Identifiable {
 
 enum MockData {
 
-    // Three access groups → the header shows "N 个条目 · 3 个访问组".
-    static let groups: [AccessGroup] = [
-        AccessGroup(
-            id: "A1B2C3D4.com.xiaoliang.keyChainTools",
-            shortName: "本 App",
-            appName: "钥匙串工具箱",
-            bundleID: "com.xiaoliang.keyChainTools",
-            isOrphan: false
-        ),
-        AccessGroup(
-            id: "A1B2C3D4.group.com.tencent.xin",
-            shortName: "腾讯组",
-            appName: "微信",
-            bundleID: "com.tencent.xin",
-            isOrphan: false
-        ),
-        AccessGroup(
-            id: "A1B2C3D4.com.alipay.iphoneclient.shared",
-            shortName: "阿里组",
-            appName: "支付宝",
-            bundleID: "com.alipay.iphoneclient",
-            isOrphan: false
-        )
-    ]
+    static let teamPrefix = "9F2A1B7C3D"
+    static let appAccessGroupShort = "com.xiaoliang.keyChainTools"
+    static let appAccessGroupFull = "com.xiaoliang.keyChainTools"
 
-    static let appGroupID = groups[0].id
+    /// Team-prefixed group id for a bundle-style short id. Apple / this-app
+    /// groups stay unprefixed, matching how ad-hoc / ldid signing behaves.
+    static func fullGroup(_ short: String) -> String {
+        if short.hasPrefix("com.apple.") || short.hasPrefix("com.xiaoliang.") {
+            return short
+        }
+        return "\(teamPrefix).\(short)"
+    }
+
+    static func appName(for short: String) -> String {
+        switch short {
+        case appAccessGroupShort: return "本 App"
+        case "com.tencent.xin": return "微信"
+        case "com.xingin.discover": return "小红书"
+        case "com.taobao.taobao": return "淘宝"
+        case "com.ss.iphone.ugc.Aweme": return "抖音"
+        case "ph.telegra.Telegraph": return "Telegram"
+        case "com.github.stormbreaker": return "GitHub（可能残留）"
+        case "com.alipay.iphoneclient": return "支付宝"
+        case "com.apple.security": return "系统钥匙串"
+        default: return "未知 App"
+        }
+    }
 
     static func hoursAgo(_ h: Double) -> Date { Date().addingTimeInterval(-h * 3600) }
     static func daysAgo(_ d: Double) -> Date { Date().addingTimeInterval(-d * 86_400) }
@@ -166,96 +172,114 @@ enum MockData {
     static let items: [KeychainItem] = [
         KeychainItem(
             type: .genericPassword, title: "微信", service: "com.tencent.xin",
-            account: "wxid_7f3k2m8a9c1", accessGroupID: groups[1].id,
-            label: "WeChat", comment: "登录态",
+            account: "wxid_7f3k9a2b8c", accessGroup: "com.tencent.xin",
+            accessGroupFull: fullGroup("com.tencent.xin"), label: "WeChat", comment: "登录态",
             modifiedAt: hoursAgo(2), createdAt: daysAgo(410),
             secretPreview: "wxid_7f3k••••••••"
         ),
         KeychainItem(
             type: .genericPassword, title: "小红书", service: "com.xingin.discover",
-            account: "user_2841", accessGroupID: groups[0].id,
-            label: "RED", comment: "",
+            account: "user_2841", accessGroup: "com.xingin.discover",
+            accessGroupFull: fullGroup("com.xingin.discover"), label: "RED",
             modifiedAt: hoursAgo(5), createdAt: daysAgo(180),
-            secretPreview: "a9f2c1••••••••"
+            secretPreview: "token_3f9a••••••"
         ),
         KeychainItem(
             type: .genericPassword, title: "淘宝", service: "com.taobao.taobao",
-            account: "tb_88291045521", accessGroupID: groups[2].id,
-            label: "Taobao", comment: "",
-            modifiedAt: daysAgo(1.2), createdAt: daysAgo(720),
-            secretPreview: "tb_8829••••••••"
+            account: "tb_882c41", accessGroup: "com.taobao.taobao",
+            accessGroupFull: fullGroup("com.taobao.taobao"), label: "Taobao",
+            modifiedAt: daysAgo(1.1), createdAt: daysAgo(720),
+            secretPreview: "tb_726u••••••••"
         ),
         KeychainItem(
             type: .genericPassword, title: "抖音", service: "com.ss.iphone.ugc.Aweme",
-            account: "138****2210", accessGroupID: groups[0].id,
-            label: "Douyin", comment: "",
+            account: "138****2210", accessGroup: "com.ss.iphone.ugc.Aweme",
+            accessGroupFull: fullGroup("com.ss.iphone.ugc.Aweme"), label: "Douyin",
             modifiedAt: hoursAgo(3), createdAt: daysAgo(95),
-            secretPreview: "dy_5f0a••••••••"
+            secretPreview: "omizc_••••••••"
         ),
         KeychainItem(
-            type: .internetPassword, title: "Telegram", service: "ph.telegra.Telegraph",
-            account: "+86 138****6690", accessGroupID: groups[0].id,
-            label: "Telegram", comment: "",
+            type: .internetPassword, title: "Telegram", service: "api.telegram.org",
+            account: "+86 138****6690", accessGroup: "ph.telegra.Telegraph",
+            accessGroupFull: fullGroup("ph.telegra.Telegraph"), label: "Telegram",
             modifiedAt: minutesAgo(30), createdAt: daysAgo(260),
             accessibility: "kSecAttrAccessibleWhenUnlockedThisDeviceOnly",
-            secretPreview: "MTk4••••••••"
+            secretPreview: "tg_wudh••••••"
         ),
         KeychainItem(
             type: .genericPassword, title: "GitHub", service: "com.github.stormbreaker",
-            account: "dev@example.com", accessGroupID: groups[0].id,
-            label: "GitHub: stormbreaker", comment: "旧开发签名",
-            modifiedAt: daysAgo(12), createdAt: daysAgo(500),
-            isPossiblyOrphaned: true, secretPreview: "ghp_3c9d••••••••"
+            account: "dev@example.com", accessGroup: "com.github.stormbreaker",
+            accessGroupFull: fullGroup("com.github.stormbreaker"), label: "GitHub: stormbreaker",
+            comment: "旧开发签名",
+            modifiedAt: daysAgo(21), createdAt: daysAgo(260),
+            isPossiblyOrphaned: true, secretPreview: "ghp_175a••••••"
         ),
         KeychainItem(
             type: .genericPassword, title: "支付宝", service: "com.alipay.iphoneclient",
-            account: "2088***6621", accessGroupID: groups[2].id,
-            label: "Alipay", comment: "支付凭证",
-            modifiedAt: daysAgo(2), createdAt: daysAgo(640),
-            synchronizable: true, secretPreview: "2088***••••••••"
+            account: "2088****6621", accessGroup: "com.alipay.iphoneclient",
+            accessGroupFull: fullGroup("com.alipay.iphoneclient"), label: "Alipay",
+            comment: "支付凭证", modifiedAt: daysAgo(6), createdAt: daysAgo(400),
+            synchronizable: true, secretPreview: "2088***••••••"
         ),
         KeychainItem(
-            type: .certificate, title: "Apple Development: Xiao Liang",
-            service: "Apple Development: Xiao Liang (AB12CD34EF)",
+            type: .certificate, title: "Apple Development: Liang Zhang (9F2A1B7C3D)",
+            service: "Apple Development: Liang Zhang (9F2A1B7C3D)",
             account: "Apple Worldwide Developer Relations",
-            accessGroupID: groups[0].id, label: "Apple Development",
-            comment: "开发签名证书",
-            modifiedAt: daysAgo(20), createdAt: daysAgo(20),
+            accessGroup: "com.apple.security", accessGroupFull: "com.apple.security",
+            label: "Apple Development", comment: "开发签名证书",
+            modifiedAt: daysAgo(40), createdAt: daysAgo(40),
             secretPreview: "—"
         ),
         KeychainItem(
             type: .key, title: "会话密钥", service: "com.keychaintools.session",
-            account: "session_token", accessGroupID: groups[0].id,
-            label: "Session Key", comment: "仅元数据，不导出",
+            account: "session_token", accessGroup: appAccessGroupShort,
+            accessGroupFull: appAccessGroupFull, label: "Session Key",
+            comment: "仅元数据，不导出",
             modifiedAt: minutesAgo(8), createdAt: daysAgo(3),
-            secretPreview: "EC P-256••••••••"
+            secretPreview: "EC P-256••••••"
         ),
         KeychainItem(
-            type: .genericPassword, title: "微博", service: "com.sina.weibo",
-            account: "user_9921", accessGroupID: groups[0].id,
-            label: "Weibo", comment: "",
-            modifiedAt: daysAgo(4), createdAt: daysAgo(320),
-            secretPreview: "wb_77aa••••••••"
+            type: .internetPassword, title: "微信网页登录", service: "wx.qq.com",
+            account: "wxid_7f3k9a2b8c", accessGroup: "com.tencent.xin",
+            accessGroupFull: fullGroup("com.tencent.xin"), label: "WeChat Web",
+            modifiedAt: hoursAgo(4), createdAt: daysAgo(500),
+            secretPreview: "web_up••••••"
         ),
         KeychainItem(
-            type: .internetPassword, title: "企业 VPN", service: "vpn.corp.example.com",
-            account: "liang@corp.example", accessGroupID: groups[0].id,
-            label: "Corp VPN", comment: "",
-            modifiedAt: daysAgo(6), createdAt: daysAgo(150),
-            accessibility: "kSecAttrAccessibleAfterFirstUnlock",
-            secretPreview: "corp••••••••"
+            type: .identity, title: "Apple ID 身份", service: "com.apple.account.AppleAccount",
+            account: "Apple ID · iCloud", accessGroup: "com.apple.security",
+            accessGroupFull: "com.apple.security", label: "Apple ID",
+            modifiedAt: daysAgo(90), createdAt: daysAgo(90),
+            secretPreview: "identity••••••"
         ),
         KeychainItem(
-            type: .identity, title: "客户端身份", service: "com.example.client-auth",
-            account: "device-enroll-01", accessGroupID: groups[0].id,
-            label: "Client Identity", comment: "设备登记",
-            modifiedAt: daysAgo(15), createdAt: daysAgo(60),
-            secretPreview: "identity••••••••"
+            type: .genericPassword, title: "小红书 Token", service: "com.xingin.discover",
+            account: "token_9x72", accessGroup: "com.xingin.discover",
+            accessGroupFull: fullGroup("com.xingin.discover"), label: "RED legacy",
+            comment: "旧版本遗留",
+            modifiedAt: daysAgo(25), createdAt: daysAgo(25),
+            isPossiblyOrphaned: true, secretPreview: "token_9x72••••"
         )
     ]
 
-    static func group(for id: String) -> AccessGroup? { groups.first { $0.id == id } }
-    static func groupShortName(for id: String) -> String { group(for: id)?.shortName ?? "未知组" }
+    /// Distinct access groups present, in first-seen order, for the filter menu
+    /// and the environment capability count. Derived so the two never drift.
+    static var accessGroups: [AccessGroupInfo] {
+        var seen = Set<String>()
+        var result: [AccessGroupInfo] = []
+        for item in items where !seen.contains(item.accessGroup) {
+            seen.insert(item.accessGroup)
+            result.append(
+                AccessGroupInfo(
+                    id: item.accessGroup,
+                    full: item.accessGroupFull,
+                    appName: appName(for: item.accessGroup),
+                    isOrphan: item.accessGroup.hasPrefix("com.github.")
+                )
+            )
+        }
+        return result
+    }
 }
 
 // MARK: - Store
@@ -270,26 +294,23 @@ final class KeychainStore: ObservableObject {
     }
 
     var accessGroupCount: Int {
-        Set(items.map { $0.accessGroupID }).count
+        Set(items.map { $0.accessGroup }).count
     }
 
     func delete(_ item: KeychainItem) {
         items.removeAll { $0.id == item.id }
     }
 
-    func add(title: String, service: String, account: String) {
-        let item = KeychainItem(
-            type: .genericPassword,
-            title: title.isEmpty ? service : title,
-            service: service,
-            account: account,
-            accessGroupID: MockData.appGroupID,
-            label: title,
-            modifiedAt: Date(),
-            createdAt: Date(),
-            secretPreview: "new••••••••"
-        )
+    func addItem(_ item: KeychainItem) {
         items.insert(item, at: 0)
+    }
+
+    func upsert(_ item: KeychainItem) {
+        if let index = items.firstIndex(where: { $0.id == item.id }) {
+            items[index] = item
+        } else {
+            items.insert(item, at: 0)
+        }
     }
 }
 
@@ -334,8 +355,10 @@ enum EnvironmentMock {
 
     static let capabilityFacts: [EnvFact] = [
         EnvFact(symbol: "key.fill", title: "本 App 组", value: "可读写", tint: .green),
-        EnvFact(symbol: "rectangle.stack.badge.person.crop", title: "可见访问组", value: "3 个", tint: Color("AccentColor")),
-        EnvFact(symbol: "arrow.triangle.branch", title: "跨组浏览", value: "已声明 / 待验证", tint: .orange)
+        EnvFact(symbol: "rectangle.stack.badge.person.crop", title: "可见访问组",
+                value: "\(MockData.accessGroups.count) 个", tint: Color("AccentColor")),
+        EnvFact(symbol: "arrow.triangle.branch", title: "跨组浏览",
+                value: "已声明 / 待验证", tint: .orange)
     ]
 
     static let knownEnvironments: [KnownEnvironment] = [

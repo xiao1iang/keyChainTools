@@ -32,14 +32,16 @@
 ## 组件语言
 
 - 顶层：`TabView`（钥匙串 / 环境 / 设置）+ 每个 Tab 内 `NavigationView`，大标题。
-- 钥匙串：`List`（inset grouped）＋ `.searchable` 抽屉 + 横向类型 chip 行 + 访问组 `Menu`。类型用 SF Symbol tile + 文字 badge。
-- 环境：`ScrollView` + 卡片分组（`CardSection`），信息分层「一句话结论 → 能力 → 证据 → 自检」，不是调试日志堆叠。
+- 钥匙串：`List`（inset grouped）＋ `.searchable` 抽屉 + **两行类型 chip 网格**（全部 / 密码 / 网络密码 · 证书 / 密钥 / 身份，六项首屏完整可见，不再横向滚动隐藏第 6 项）+ 访问组 `Menu`。类型用 SF Symbol tile + 文字 badge。
+- 列表行 meta 用**等宽真实 access group / bundle id**（如 `com.tencent.xin`）作为「证据」：`类型名 · bundle id · 修改时间`；详情页完整展示 team 前缀 access group 与 bundle id。组短名 pill 已替换为真实标识。
+- 编辑页：独立 `KeychainItemEditorView`（新增 / 编辑 Generic Password 表单），从列表 `+` 与详情页「编辑条目」进入，teal 视觉语言不变。
+- 环境：`ScrollView` + 卡片分组（`CardSection`），信息分层「一句话结论 → 能力 → 证据 → 自检」，不是调试日志堆叠。能力卡「可见访问组」数量与列表实际访问组数同源。
 - 设置：`Form` inset grouped，原生 Toggle / Picker(menu) / NavigationLink；危险动作用红色 destructive 文案按钮 + 确认。
 - 状态徽标：Capsule + 图标 + 等宽英文 token（PASS/FAIL/INFO/WARN），行标题用中文。
 
 ## 交互与状态
 
-默认只读；工具栏锁图标切换编辑（需确认），只读时 `+` 禁用。空态：不同筛选给出不同文案 + 恢复操作。所有图标按钮带 accessibility label。支持深色模式。
+默认只读；工具栏锁图标切换编辑（需确认），只读时 `+` 禁用。空态：不同筛选给出不同文案 + 恢复操作。所有图标按钮带 accessibility label。支持深色模式（含设置页 footer 常驻于 tab bar 之上，不被遮挡）。
 
 ## 反参考（避免）
 

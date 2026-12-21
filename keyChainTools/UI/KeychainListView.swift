@@ -13,7 +13,7 @@ struct KeychainListView: View {
 
     @State private var searchText = ""
     @State private var selectedType: KeychainItemType? = nil
-    @State private var selectedGroupID: String? = nil
+    @State private var selectedGroup: String? = nil
     @State private var isEditing = false
 
     @State private var showLockConfirm = false
@@ -25,18 +25,18 @@ struct KeychainListView: View {
         store.items
             .filter { item in
                 (selectedType == nil || item.type == selectedType)
-                    && (selectedGroupID == nil || item.accessGroupID == selectedGroupID)
+                    && (selectedGroup == nil || item.accessGroup == selectedGroup)
                     && matchesSearch(item)
             }
             .sorted { $0.modifiedAt > $1.modifiedAt }
     }
 
     private var groupCount: Int {
-        Set(filtered.map { $0.accessGroupID }).count
+        Set(filtered.map { $0.accessGroup }).count
     }
 
     private var isFiltering: Bool {
-        !searchText.isEmpty || selectedType != nil || selectedGroupID != nil
+        !searchText.isEmpty || selectedType != nil || selectedGroup != nil
     }
 
     private func matchesSearch(_ item: KeychainItem) -> Bool {
@@ -44,7 +44,8 @@ struct KeychainListView: View {
         let q = searchText.lowercased()
         let haystacks = [
             item.title, item.service, item.account, item.label,
-            item.type.displayName, MockData.groupShortName(for: item.accessGroupID)
+            item.accessGroup, item.accessGroupFull,
+            item.type.displayName, MockData.appName(for: item.accessGroup)
         ]
         return haystacks.contains { $0.lowercased().contains(q) }
     }
@@ -53,7 +54,7 @@ struct KeychainListView: View {
         withAnimation {
             searchText = ""
             selectedType = nil
-            selectedGroupID = nil
+            selectedGroup = nil
         }
     }
 
@@ -88,7 +89,9 @@ struct KeychainListView: View {
             )
             .toolbar { toolbarContent }
             .sheet(isPresented: $showAddSheet) {
-                AddItemView(store: store)
+                KeychainItemEditorView(mode: .add) { newItem in
+                    store.addItem(newItem)
+                }
             }
             .alert("进入编辑模式？", isPresented: $showLockConfirm) {
                 Button("进入编辑", role: .destructive) {
@@ -108,7 +111,7 @@ struct KeychainListView: View {
         Section {
             VStack(alignment: .leading, spacing: Theme.Space.m) {
                 summaryRow
-                typeChipRow
+                typeChipGrid
                 groupFilterRow
             }
             .padding(.vertical, Theme.Space.s)
@@ -143,15 +146,23 @@ struct KeychainListView: View {
         [nil] + KeychainItemType.allCases
     }
 
-    private var typeChipRow: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(typeOptions, id: \.self) { type in
-                    typeChip(type)
-                }
+    /// Two rows of chips so all six filters are fully visible on first screen
+    /// (three per row) — no horizontal scrolling / hidden sixth item.
+    private var typeChipGrid: some View {
+        let options = typeOptions
+        let firstRow = Array(options.prefix(3))
+        let secondRow = Array(options.suffix(from: 3))
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                ForEach(firstRow, id: \.self) { typeChip($0) }
+                Spacer(minLength: 0)
             }
-            .padding(.vertical, 2)
+            HStack(spacing: 8) {
+                ForEach(secondRow, id: \.self) { typeChip($0) }
+                Spacer(minLength: 0)
+            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func typeChip(_ type: KeychainItemType?) -> some View {
@@ -163,7 +174,7 @@ struct KeychainListView: View {
             Text(label)
                 .font(.subheadline.weight(selected ? .semibold : .regular))
                 .foregroundColor(selected ? .white : Theme.textPrimary)
-                .padding(.horizontal, 10)
+                .padding(.horizontal, 14)
                 .frame(minHeight: 44)
                 .background(
                     Capsule().fill(selected ? Theme.accent : Color(uiColor: .tertiarySystemFill))
@@ -179,22 +190,22 @@ struct KeychainListView: View {
         HStack(spacing: Theme.Space.s) {
             Menu {
                 Button {
-                    withAnimation { selectedGroupID = nil }
+                    withAnimation { selectedGroup = nil }
                 } label: {
-                    if selectedGroupID == nil {
+                    if selectedGroup == nil {
                         Label("全部访问组", systemImage: "checkmark")
                     } else {
                         Text("全部访问组")
                     }
                 }
-                ForEach(MockData.groups) { group in
+                ForEach(MockData.accessGroups) { group in
                     Button {
-                        withAnimation { selectedGroupID = group.id }
+                        withAnimation { selectedGroup = group.id }
                     } label: {
-                        if selectedGroupID == group.id {
-                            Label("\(group.appName)（\(group.shortName)）", systemImage: "checkmark")
+                        if selectedGroup == group.id {
+                            Label("\(group.appName) · \(group.id)", systemImage: "checkmark")
                         } else {
-                            Text("\(group.appName)（\(group.shortName)）")
+                            Text("\(group.appName) · \(group.id)")
                         }
                     }
                 }
@@ -202,8 +213,10 @@ struct KeychainListView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "line.3.horizontal.decrease.circle")
                         .font(.system(size: 15, weight: .medium))
-                    Text(selectedGroupID.map { MockData.groupShortName(for: $0) } ?? "全部访问组")
+                    Text(selectedGroup ?? "全部访问组")
                         .font(.subheadline.weight(.medium))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
                     Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold))
                 }
                 .foregroundColor(Theme.textPrimary)
@@ -332,15 +345,16 @@ struct KeychainItemRow: View {
     let item: KeychainItem
 
     var body: some View {
-        HStack(spacing: Theme.Space.m) {
+        HStack(alignment: .top, spacing: Theme.Space.m) {
             TypeTile(type: item.type)
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     Text(item.title)
-                        .font(.body.weight(.medium))
+                        .font(.body.weight(.semibold))
                         .foregroundColor(Theme.textPrimary)
                         .lineLimit(1)
+                        .truncationMode(.middle)
                     if item.isPossiblyOrphaned {
                         TagPill(text: "可能残留", tint: .orange,
                                 systemImage: "exclamationmark.triangle.fill", filled: true)
@@ -351,15 +365,24 @@ struct KeychainItemRow: View {
                     .font(.subheadline)
                     .foregroundColor(Theme.textSecondary)
                     .lineLimit(1)
+                    .truncationMode(.middle)
 
-                HStack(spacing: 6) {
-                    TagPill(text: MockData.groupShortName(for: item.accessGroupID))
-                    if item.type != .genericPassword {
-                        TagPill(text: item.type.displayName, tint: item.type.tint)
-                    }
+                // Real access group / bundle id, then type, then relative time.
+                HStack(spacing: 5) {
+                    Text(item.type.displayName)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundColor(item.type.tint)
+                    Text("·").font(.caption2).foregroundColor(Theme.textTertiary)
+                    Text(item.accessGroup)
+                        .font(.system(.caption2, design: .monospaced))
+                        .foregroundColor(Theme.textSecondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Text("·").font(.caption2).foregroundColor(Theme.textTertiary)
                     Text(RelativeTime.short(item.modifiedAt))
                         .font(.caption2)
                         .foregroundColor(Theme.textTertiary)
+                        .layoutPriority(1)
                 }
             }
 
@@ -367,68 +390,6 @@ struct KeychainItemRow: View {
         }
         .padding(.vertical, 6)
         .accessibilityElement(children: .combine)
-    }
-}
-
-// MARK: - Add sheet
-
-struct AddItemView: View {
-    @ObservedObject var store: KeychainStore
-    @Environment(\.presentationMode) private var presentationMode
-
-    @State private var title = ""
-    @State private var service = ""
-    @State private var account = ""
-    @State private var password = ""
-
-    private var canSave: Bool {
-        !service.trimmingCharacters(in: .whitespaces).isEmpty
-            && !account.trimmingCharacters(in: .whitespaces).isEmpty
-            && !password.isEmpty
-    }
-
-    var body: some View {
-        NavigationView {
-            Form {
-                Section {
-                    TextField("显示名称（可选）", text: $title)
-                    TextField("service（必填）", text: $service)
-                        .textInputAutocapitalization(.never)
-                        .disableAutocorrection(true)
-                    TextField("account（必填）", text: $account)
-                        .textInputAutocapitalization(.never)
-                        .disableAutocorrection(true)
-                    SecureField("password（必填）", text: $password)
-                } header: {
-                    Text("Generic Password")
-                } footer: {
-                    Text("v1.0 仅支持写入本 App 默认访问组。")
-                }
-
-                Section {
-                    HStack {
-                        Text("访问组").foregroundColor(.secondary)
-                        Spacer()
-                        Text("本 App").foregroundColor(Theme.textPrimary)
-                    }
-                    .frame(minHeight: 44)
-                }
-            }
-            .navigationTitle("新增条目")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { presentationMode.wrappedValue.dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("保存") {
-                        store.add(title: title, service: service, account: account)
-                        presentationMode.wrappedValue.dismiss()
-                    }
-                    .disabled(!canSave)
-                }
-            }
-        }
-        .navigationViewStyle(.stack)
+        .accessibilityLabel("\(item.type.displayName)，\(item.title)，\(item.account)，访问组 \(item.accessGroup)\(item.isPossiblyOrphaned ? "，可能残留" : "")")
     }
 }
