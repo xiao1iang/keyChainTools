@@ -2,8 +2,9 @@
 //  KeychainMock.swift
 //  keyChainTools
 //
-//  UI mock data for the prototype. No real Keychain / Security.framework is
-//  touched — everything here is synthetic and lives only in memory.
+//  Demo data used *only* for Xcode Preview / 截图演示. The shipping app reads
+//  real entries through `KeychainService`; `MockData.items` is never injected on
+//  a normal launch.
 //
 //  Each item carries a real-looking access group / bundle id (e.g.
 //  com.tencent.xin) plus its full, team-prefixed identifier, so the list and
@@ -96,7 +97,16 @@ struct KeychainItem: Identifiable {
     let isPossiblyOrphaned: Bool
     let accessibility: String
     let synchronizable: Bool
-    let secretPreview: String  // shown only after "显示" is tapped (mock)
+    let secretPreview: String  // 仅 mock 预览用；真实条目的密钥按需从 Keychain 加载
+
+    // MARK: 真实 Keychain 扩展字段（mock 预览时为空）
+
+    /// `kSecValuePersistentRef`：真实条目用它按需读取 secret / 删除。mock 为 nil。
+    let persistentRef: Data?
+    /// Certificate / Key / Identity 的可用元数据。
+    let subject: String
+    let issuer: String
+    let keyClassName: String
 
     init(
         id: UUID = UUID(),
@@ -113,7 +123,11 @@ struct KeychainItem: Identifiable {
         isPossiblyOrphaned: Bool = false,
         accessibility: String = "kSecAttrAccessibleWhenUnlocked",
         synchronizable: Bool = false,
-        secretPreview: String = "••••••••••••"
+        secretPreview: String = "••••••••••••",
+        persistentRef: Data? = nil,
+        subject: String = "",
+        issuer: String = "",
+        keyClassName: String = ""
     ) {
         self.id = id
         self.type = type
@@ -130,6 +144,10 @@ struct KeychainItem: Identifiable {
         self.accessibility = accessibility
         self.synchronizable = synchronizable
         self.secretPreview = secretPreview
+        self.persistentRef = persistentRef
+        self.subject = subject
+        self.issuer = issuer
+        self.keyClassName = keyClassName
     }
 }
 
@@ -284,32 +302,156 @@ enum MockData {
 
 // MARK: - Store
 
-/// In-memory UI store backing the prototype list. Mirrors the PRD's
-/// ObservableObject-store architecture, but performs no real Keychain work.
+/// ObservableObject store backing the keychain list. Talks to the real
+/// `KeychainService` on a background queue and publishes results on the main
+/// thread. `MockData` is *only* injected explicitly for Xcode Preview / 截图；
+/// the default init starts empty so a normal launch never shows fake entries.
+@MainActor
 final class KeychainStore: ObservableObject {
-    @Published private(set) var items: [KeychainItem]
+    @Published private(set) var items: [KeychainItem] = []
+    @Published private(set) var isLoading = false
+    @Published private(set) var visibleAccessGroups: [String] = []
+    /// Readable error (含 OSStatus) surfaced to the UI; nil when healthy.
+    @Published var lastError: String?
 
-    init(items: [KeychainItem] = MockData.items) {
+    private let service: KeychainService
+    /// `-seedKeychainDemo`：仅 DEBUG 生效，用于模拟器截图写入本 App 组样例。
+    private let shouldSeedDemo: Bool
+
+    init(items: [KeychainItem] = [],
+         service: KeychainService = KeychainService()) {
         self.items = items
+        self.service = service
+        #if DEBUG
+        self.shouldSeedDemo = ProcessInfo.processInfo.arguments.contains("-seedKeychainDemo")
+        #else
+        self.shouldSeedDemo = false
+        #endif
     }
 
     var accessGroupCount: Int {
         Set(items.map { $0.accessGroup }).count
     }
 
-    func delete(_ item: KeychainItem) {
-        items.removeAll { $0.id == item.id }
+    /// Distinct access groups present in the current items, for the filter menu.
+    var accessGroups: [AccessGroupInfo] {
+        var seen = Set<String>()
+        var result: [AccessGroupInfo] = []
+        for item in items where !seen.contains(item.accessGroup) {
+            seen.insert(item.accessGroup)
+            result.append(
+                AccessGroupInfo(
+                    id: item.accessGroup,
+                    full: item.accessGroupFull,
+                    appName: AppAttribution.appName(for: item.accessGroup),
+                    isOrphan: false
+                )
+            )
+        }
+        return result
     }
 
-    func addItem(_ item: KeychainItem) {
-        items.insert(item, at: 0)
-    }
+    // MARK: Refresh
 
-    func upsert(_ item: KeychainItem) {
-        if let index = items.firstIndex(where: { $0.id == item.id }) {
-            items[index] = item
+    /// 从真实 Keychain 重新加载条目。失败类别通过 `lastError` 暴露。
+    func refresh() async {
+        isLoading = true
+        defer { isLoading = false }
+
+        var result = await service.loadAllItems()
+
+        #if DEBUG
+        // 真实列表为空且带截图参数时，写入本 App 组样例后重新读取。
+        if result.items.isEmpty && shouldSeedDemo {
+            await service.seedDemoItems()
+            result = await service.loadAllItems()
+        }
+        #endif
+
+        items = result.items
+        visibleAccessGroups = await service.visibleAccessGroups()
+
+        if let first = result.errors.first {
+            let suggestion = first.recoverySuggestion.map { " \($0)" } ?? ""
+            lastError = first.localizedDescription + suggestion
         } else {
-            items.insert(item, at: 0)
+            lastError = nil
+        }
+    }
+
+    // MARK: Secret (on-demand)
+
+    /// 详情页点击「显示」时按需加载真实 Data；失败通过 `lastError` 暴露。
+    func loadSecret(for item: KeychainItem) async -> Data? {
+        do {
+            return try await service.loadSecret(for: item)
+        } catch let error as KeychainError {
+            lastError = error.localizedDescription
+            return nil
+        } catch {
+            lastError = error.localizedDescription
+            return nil
+        }
+    }
+
+    // MARK: Write / delete
+
+    func delete(_ item: KeychainItem) async {
+        do {
+            try await service.delete(item)
+            await refresh()
+        } catch let error as KeychainError {
+            lastError = error.localizedDescription
+        } catch {
+            lastError = error.localizedDescription
+        }
+    }
+
+    @discardableResult
+    func addGenericPassword(service: String,
+                            account: String,
+                            password: String,
+                            label: String,
+                            comment: String) async -> Bool {
+        do {
+            try await self.service.addGenericPassword(service: service,
+                                                 account: account,
+                                                 password: password,
+                                                 label: label,
+                                                 comment: comment)
+            await refresh()
+            return true
+        } catch let error as KeychainError {
+            lastError = error.localizedDescription
+            return false
+        } catch {
+            lastError = error.localizedDescription
+            return false
+        }
+    }
+
+    @discardableResult
+    func updateGenericPassword(item: KeychainItem,
+                               service: String,
+                               account: String,
+                               password: String?,
+                               label: String,
+                               comment: String) async -> Bool {
+        do {
+            try await self.service.updateGenericPassword(item: item,
+                                                    service: service,
+                                                    account: account,
+                                                    password: password,
+                                                    label: label,
+                                                    comment: comment)
+            await refresh()
+            return true
+        } catch let error as KeychainError {
+            lastError = error.localizedDescription
+            return false
+        } catch {
+            lastError = error.localizedDescription
+            return false
         }
     }
 }

@@ -2,8 +2,8 @@
 //  KeychainItemEditorView.swift
 //  keyChainTools
 //
-//  新增 / 编辑 Generic Password 的独立表单页（mock）。写入仅限本 App 默认
-//  访问组；保存后把新的 `KeychainItem` 交回给调用方（列表或详情页）。
+//  新增 / 编辑 Generic Password 的真实表单页。保存调用 `KeychainStore` 的真实
+//  Keychain 写入；访问组为只读（v1.0 只写本 App 默认组）。失败通过 lastError 展示。
 //
 
 import SwiftUI
@@ -15,7 +15,7 @@ struct KeychainItemEditorView: View {
     }
 
     let mode: Mode
-    let onSave: (KeychainItem) -> Void
+    @ObservedObject var store: KeychainStore
 
     @Environment(\.presentationMode) private var presentationMode
 
@@ -24,10 +24,12 @@ struct KeychainItemEditorView: View {
     @State private var password: String
     @State private var label: String
     @State private var comment: String
+    @State private var isSaving = false
+    @State private var errorMessage: String?
 
-    init(mode: Mode, onSave: @escaping (KeychainItem) -> Void) {
+    init(mode: Mode, store: KeychainStore) {
         self.mode = mode
-        self.onSave = onSave
+        self.store = store
         switch mode {
         case .add:
             _service = State(initialValue: "")
@@ -51,11 +53,15 @@ struct KeychainItemEditorView: View {
 
     private var isEditMode: Bool { editingItem != nil }
 
+    private var appAccessGroup: String {
+        Bundle.main.bundleIdentifier ?? MockData.appAccessGroupFull
+    }
+
     private var canSave: Bool {
+        guard !isSaving else { return false }
         guard !service.trimmingCharacters(in: .whitespaces).isEmpty,
               !account.trimmingCharacters(in: .whitespaces).isEmpty else { return false }
-        // Adding a new item requires a password; editing may leave it blank to
-        // keep the existing (mock) secret.
+        // 新增需要 password；编辑时留空表示保留原密钥。
         return isEditMode || !password.isEmpty
     }
 
@@ -83,7 +89,7 @@ struct KeychainItemEditorView: View {
                         Text("访问组")
                             .foregroundColor(Theme.textSecondary)
                         Spacer()
-                        Text(MockData.appAccessGroupFull)
+                        Text(appAccessGroup)
                             .font(.system(.subheadline, design: .monospaced))
                             .foregroundColor(Theme.textPrimary)
                             .lineLimit(1)
@@ -103,6 +109,18 @@ struct KeychainItemEditorView: View {
                 } footer: {
                     Text("访问组为只读；v1.0 暂不支持跨组写入。")
                 }
+
+                if let errorMessage {
+                    Section {
+                        Text(errorMessage)
+                            .font(.system(.footnote, design: .monospaced))
+                            .foregroundColor(.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
+                    } header: {
+                        Text("保存失败")
+                    }
+                }
             }
             .tint(Theme.accent)
             .navigationTitle(isEditMode ? "编辑条目" : "新增条目")
@@ -110,10 +128,15 @@ struct KeychainItemEditorView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") { presentationMode.wrappedValue.dismiss() }
+                        .disabled(isSaving)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("保存") { save() }
-                        .disabled(!canSave)
+                    if isSaving {
+                        ProgressView()
+                    } else {
+                        Button("保存") { save() }
+                            .disabled(!canSave)
+                    }
                 }
             }
         }
@@ -128,48 +151,32 @@ struct KeychainItemEditorView: View {
         let trimmedLabel = label.trimmingCharacters(in: .whitespaces)
         let trimmedComment = comment.trimmingCharacters(in: .whitespaces)
 
-        if let existing = editingItem {
-            let secret = password.isEmpty ? existing.secretPreview : masked(password)
-            let updated = KeychainItem(
-                id: existing.id,
-                type: existing.type,
-                title: existing.title.isEmpty ? trimmedService : existing.title,
-                service: trimmedService,
-                account: trimmedAccount,
-                accessGroup: existing.accessGroup,
-                accessGroupFull: existing.accessGroupFull,
-                label: trimmedLabel,
-                comment: trimmedComment,
-                modifiedAt: Date(),
-                createdAt: existing.createdAt,
-                isPossiblyOrphaned: existing.isPossiblyOrphaned,
-                accessibility: existing.accessibility,
-                synchronizable: existing.synchronizable,
-                secretPreview: secret
-            )
-            onSave(updated)
-        } else {
-            let newItem = KeychainItem(
-                type: .genericPassword,
-                title: trimmedLabel.isEmpty ? trimmedService : trimmedLabel,
-                service: trimmedService,
-                account: trimmedAccount,
-                accessGroup: MockData.appAccessGroupShort,
-                accessGroupFull: MockData.appAccessGroupFull,
-                label: trimmedLabel,
-                comment: trimmedComment,
-                modifiedAt: Date(),
-                createdAt: Date(),
-                secretPreview: masked(password)
-            )
-            onSave(newItem)
-        }
-        presentationMode.wrappedValue.dismiss()
-    }
+        isSaving = true
+        errorMessage = nil
 
-    private func masked(_ secret: String) -> String {
-        guard !secret.isEmpty else { return "••••••••••••" }
-        let prefix = String(secret.prefix(min(4, secret.count)))
-        return prefix + "••••••••"
+        Task {
+            let succeeded: Bool
+            switch mode {
+            case .add:
+                succeeded = await store.addGenericPassword(service: trimmedService,
+                                                           account: trimmedAccount,
+                                                           password: password,
+                                                           label: trimmedLabel,
+                                                           comment: trimmedComment)
+            case .edit(let item):
+                succeeded = await store.updateGenericPassword(item: item,
+                                                              service: trimmedService,
+                                                              account: trimmedAccount,
+                                                              password: password.isEmpty ? nil : password,
+                                                              label: trimmedLabel,
+                                                              comment: trimmedComment)
+            }
+            isSaving = false
+            if succeeded {
+                presentationMode.wrappedValue.dismiss()
+            } else {
+                errorMessage = store.lastError ?? "保存失败（未知错误）。"
+            }
+        }
     }
 }

@@ -1,6 +1,6 @@
 # UI-REVIEW — keyChainTools 三页 UI 原型（基线 A · 二次迭代）
 
-> 工作树 A（`/impeccable` 设计方向）第二轮迭代。以 A 为视觉基线，吸收 B 的真实访问组展示与独立编辑页。全部为 UI 原型：仅 mock 数据，不调用 `Security.framework`，不读写真实 Keychain，保持 `Supporting/RoothideCompat.*` 原样。
+> 工作树 A（`/impeccable` 设计方向）第二轮迭代。以 A 为视觉基线，吸收 B 的真实访问组展示与独立编辑页。**本分支 `/impl-keychain` 已把钥匙串页接到真实的 `Security.framework` 只读服务**：列表 / 详情 / 密钥按需加载均读取真实 Keychain；`MockData` 仅保留给 Xcode Preview / 截图演示，正常启动不再出现假条目。`Supporting/RoothideCompat.*` 保持原样。
 
 ## 0. 本轮（相对首版）改动
 
@@ -9,6 +9,21 @@
 3. **新增独立编辑页**：`KeychainItemEditorView`（新增 / 编辑 Generic Password 表单，mock 保存），从列表 `+` 与详情页「编辑条目」进入；沿用 A 的 teal / 临床仪表语言，不引入 B 的蓝色。
 4. **补深色截图**：新增 `03-settings-dark.png`，并确认设置页 footer「keyChainTools · 本地运行，不联网」常驻于 tab bar 之上、不被遮挡。
 5. **环境页顶部卡片吸收 B 的绿色处理**：按用户反馈，把 B「当前环境」卡片的配色并入 A——卡片整体改用极淡绿色渐变 wash（`green.opacity(0.12)` → 卡片底）、左侧环境图标改为浅绿圆形底 + 绿色盾牌、`已就绪` 胶囊浅绿底 + 绿对勾、jbroot / 系统 / App 版本行的小图标改为绿色系；保持 A 的排版、字体、圆角、间距与整体 teal 设计语言不变（未采用 B 的蓝色体系）。已重截 `02-environment.png`（浅色）与 `02-environment-dark.png`（深色）。
+
+## 0.1 真实 Keychain 接入（本分支 `/impl-keychain`）
+
+把钥匙串页从 mock 接到真实 `Security.framework`，保留 A 的视觉设计：
+
+- **新增 `Supporting/KeychainService.swift`**：对 `SecItemCopyMatching` / `SecItemAdd` / `SecItemUpdate` / `SecItemDelete` 的 async 包装，所有调用在专用串行后台队列执行。
+  - 列表查询五类（Generic / Internet Password、Certificate、Key、Identity），只请求 `kSecReturnAttributes` + `kSecReturnPersistentRef`，**不请求 `kSecReturnData`**；单类失败不影响其它类。
+  - 详情点击「显示」时按 persistent ref 单条请求 `kSecReturnData`。
+  - 统一 `KeychainError`，保留 OSStatus，用 `SecCopyErrorMessageString` 生成可读文案，并对 `-34018/-25300/-25299/-25308/-25293` 给出建议。
+  - `visibleAccessGroups()`：不带 `kSecAttrAccessGroup` 每类查询一次并汇总出现过的组；失败返回空数组并记录日志。
+  - `KeychainAttributeMapper` / `KeychainFilter` 为纯逻辑，便于单元测试。
+- **`KeychainStore` 改造**：`refresh()` 异步加载真实条目；`delete` / `addGenericPassword` / `updateGenericPassword` 调真实服务，失败经 `@Published var lastError`（含 OSStatus）暴露；正常启动默认空列表，不再注入 `MockData.items`。
+- **DEBUG `-seedKeychainDemo`**：真实列表为空且带该参数时，用 `SecItemAdd` 向**本 App 自己的访问组**写入 4 条 Generic Password 样例（service/label 不同），用于模拟器截图；不指定 `kSecAttrAccessGroup`，只落本 App 组。
+- **UI**：`KeychainListView` 启动 `await store.refresh()`、支持下拉刷新、真实 `store.items`、空态 / 错误态（显示 OSStatus + 重试）、动态访问组筛选；`KeychainDetailView` 密钥默认打码、点击显示才读取、复制写入 60s 过期的 `UIPasteboard`、30s 自动隐藏、进后台立即隐藏，Certificate / Key / Identity 仅元数据；`KeychainItemEditorView` 接真实写入，访问组只读。
+- **Entitlements 清理**：两个 entitlements 增加 `keychain-access-groups = com.xiaoliang.keyChainTools`；移除模板遗留 `aps-environment`、`com.apple.developer.icloud-*`；移除 `Info.plist` 的 `UIBackgroundModes remote-notification`。`Scripts/ldid-sign.sh` 与 RoothideCompat 未改动。
 
 ## 1. 设计方向 / 视觉决策
 
@@ -82,32 +97,37 @@ RootTabView (TabView)
 ```sh
 xcodebuild -project keyChainTools.xcodeproj -scheme keyChainTools -sdk iphonesimulator \
   -configuration Debug \
-  -destination 'platform=iOS Simulator,id=DD3A0233-02F2-4AF5-9FFC-B0F8B53488F3' \
-  -derivedDataPath build/UIDD CODE_SIGNING_ALLOWED=NO build
+  -destination 'platform=iOS Simulator,id=0FDEF200-0133-4DAC-A3E1-F0257EE33F87' \
+  -derivedDataPath build/KeychainDD CODE_SIGNING_ALLOWED=NO build
 
-xcrun simctl install DD3A0233-02F2-4AF5-9FFC-B0F8B53488F3 build/UIDD/Build/Products/Debug-iphonesimulator/keyChainTools.app
-xcrun simctl launch  DD3A0233-02F2-4AF5-9FFC-B0F8B53488F3 com.xiaoliang.keyChainTools -uiPreviewTab environment
+# 截图需要真实 Keychain：用默认签名（Xcode 会 ad-hoc 签入 keychain-access-groups）另建一份：
+xcodebuild -project keyChainTools.xcodeproj -scheme keyChainTools -sdk iphonesimulator \
+  -configuration Debug \
+  -destination 'platform=iOS Simulator,id=0FDEF200-0133-4DAC-A3E1-F0257EE33F87' \
+  -derivedDataPath build/KeychainSigned CODE_SIGNING_ALLOWED=YES build
 
-xcrun simctl io DD3A0233-02F2-4AF5-9FFC-B0F8B53488F3 screenshot build/ui-review/02-environment.png
+xcrun simctl install 0FDEF200-0133-4DAC-A3E1-F0257EE33F87 build/KeychainSigned/Build/Products/Debug-iphonesimulator/keyChainTools.app
+xcrun simctl launch  0FDEF200-0133-4DAC-A3E1-F0257EE33F87 com.xiaoliang.keyChainTools -seedKeychainDemo
+xcrun simctl io 0FDEF200-0133-4DAC-A3E1-F0257EE33F87 screenshot build/ui-review/01-keychain.png
 ```
+
+> ⚠️ 用 `CODE_SIGNING_ALLOWED=NO` 构建出的模拟器 App 完全未签名，`SecItemAdd` 会返回 **OSStatus -34018（A required entitlement isn't present.）**。要真正读写模拟器 Keychain，必须让 App 带上 `keychain-access-groups` 签名（上面的 `CODE_SIGNING_ALLOWED=YES` 构建，或对 `.app` 手工 `codesign --sign - --entitlements …`）。验收的 `CODE_SIGNING_ALLOWED=NO` 构建仅验证可编译。
 
 `-uiPreviewTab keychain|environment|settings` 仅读取启动参数用于截图，不改变正常启动（默认「钥匙串」），不是产品功能。
 
 ## 6. 截图
 
-- `/Users/xiaoliang/orca/workspaces/keyChainTools/ui-a-impeccable/build/ui-review/01-keychain.png`
-- `/Users/xiaoliang/orca/workspaces/keyChainTools/ui-a-impeccable/build/ui-review/02-environment.png`
-- `/Users/xiaoliang/orca/workspaces/keyChainTools/ui-a-impeccable/build/ui-review/03-settings.png`
-- `/Users/xiaoliang/orca/workspaces/keyChainTools/ui-a-impeccable/build/ui-review/01-keychain-dark.png`
-- `/Users/xiaoliang/orca/workspaces/keyChainTools/ui-a-impeccable/build/ui-review/02-environment-dark.png`
-- `/Users/xiaoliang/orca/workspaces/keyChainTools/ui-a-impeccable/build/ui-review/03-settings-dark.png`
+- `/Users/xiaoliang/orca/workspaces/keyChainTools/impl-keychain/build/ui-review/01-keychain.png`（真实读取 4 条 seed 条目 · 1 个访问组 · 浅色）
+- `/Users/xiaoliang/orca/workspaces/keyChainTools/impl-keychain/build/ui-review/01-keychain-dark.png`（深色）
+- `/Users/xiaoliang/orca/workspaces/keyChainTools/impl-keychain/build/ui-review/01-keychain-empty.png`（无种子时的真实空态）
 
-（截图来自 iPhone 17 Pro 模拟器，iOS 26.5 / `DD3A0233-...`，非真机。）
+（截图来自 iPhone 17 · 模拟器，iOS 26.5 / `0FDEF200-0133-4DAC-A3E1-F0257EE33F87`，非真机。）
 
 ## 7. 已知限制
 
-- 纯 UI 原型：无真实 Keychain、无环境探测、无网络；「运行自检 / 导出 / 删除 / 新增 / 编辑」均为视觉与流程演示（本地内存态，可增删改但不持久化）。
+- 真实 Keychain 只读已接通（列表 / 详情 / 密钥按需加载 / 访问组探测）；Generic Password 的新增 / 编辑 / 删除也已接真实服务。跨组浏览仍仅在「本 App 访问组」范围内，是否可跨组取决于签名与设备，未在真机验证。
+- 模拟器无签名构建（`CODE_SIGNING_ALLOWED=NO`）无法访问 Keychain（OSStatus -34018）；截图使用签名构建。真机需用 `ldid-sign.sh` 正确签入 `keychain-access-groups`。
 - 部署目标 iOS 15.0，但截图在 iOS 26.5 模拟器渲染，系统导航栏 / Tab 采用新版（Liquid Glass）外观；代码只使用 iOS 15 可用 API，未用 `NavigationStack` / `NavigationSplitView` / `@Observable` / SwiftData。
-- 首次启动免责声明弹窗、App 锁真实 LocalAuthentication、剪贴板过期等安全行为未接入（PRD 的 P0 安全项，本任务只做界面）。
-- 访问组「可见 9 个」与「跨组浏览 已声明 / 待验证」并存：即已能读到多个组、但更广的通配跨组能力仍标注待真机验证，与 PRD 的风险口径一致。
+- 「环境」页的能力卡仍沿用 `EnvironmentMock`（可见访问组数等为演示值），未接真实运行时统计；钥匙串页的条目 / 访问组数则为真实值。
+- 首次启动免责声明弹窗、App 锁真实 LocalAuthentication 等安全行为未接入（PRD P0 安全项，本任务聚焦真实数据接入）。
 - iPad 采用单列 `NavigationView(.stack)`，可用但未专门适配。
